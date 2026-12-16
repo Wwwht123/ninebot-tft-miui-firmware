@@ -82,6 +82,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var statusText: String = "未连接车辆"
     @Published private(set) var flashProgress: Double = 0
     @Published private(set) var themeProgress: Double = 0
+    @Published private(set) var themeBusy = false
     @Published private(set) var catalog: ThemeCatalog = .empty
     @Published private(set) var firmwareInfo: [BuiltinFirmware: String] = [:]
     @Published private(set) var targetFirmwareVersion: String = "2.5.15"
@@ -92,6 +93,16 @@ final class AppModel: ObservableObject {
     var isConnected: Bool { !connectedName.isEmpty }
 
     var hotspotReady: Bool { !ipText.isEmpty }
+
+    var canClearPairingKeys: Bool {
+        guard !themeBusy else { return false }
+        switch phase {
+        case .idle, .awaitingPair, .ready:
+            return true
+        case .scanning, .connecting, .handshaking, .busy:
+            return false
+        }
+    }
 
     // MARK: - 初始化
 
@@ -108,6 +119,7 @@ final class AppModel: ObservableObject {
     // MARK: - 扫描 / 连接
 
     func startScan() {
+        guard !phase.isBusy, !themeBusy, !isConnected else { return }
         devices.removeAll()
         phase = .scanning
         statusText = "正在扫描附近的九号车辆…"
@@ -153,7 +165,7 @@ final class AppModel: ObservableObject {
     }
 
     func clearPairingKeys() {
-        guard !phase.isBusy else { return }
+        guard canClearPairingKeys else { return }
         if let removed = PairingKeychain.removeAll() {
             if removed {
                 statusText = "本机配对密钥已清除，下次连接需重新临时配对"
@@ -292,6 +304,7 @@ final class AppModel: ObservableObject {
     // MARK: - 热点
 
     func joinHotspot() {
+        guard !phase.isBusy, !themeBusy else { return }
         guard let wifi else {
             appendLog("尚未取得车机 Wi-Fi 信息", .warning)
             return
@@ -321,6 +334,7 @@ final class AppModel: ObservableObject {
     }
 
     func probeHost() {
+        guard !themeBusy else { return }
         let host = ipText.trimmingCharacters(in: .whitespaces)
         let port = Int(portText) ?? 16868
         guard !host.isEmpty else {
@@ -384,7 +398,10 @@ final class AppModel: ObservableObject {
     }
 
     private func flash(bytes: [UInt8], displayName: String) {
-        guard !phase.isBusy else { return }
+        guard !phase.isBusy, !themeBusy else {
+            appendLog("请等待当前操作完成后再刷写", .warning)
+            return
+        }
         let host = ipText.trimmingCharacters(in: .whitespaces)
         let port = Int(portText) ?? 16868
         guard !host.isEmpty else {
@@ -431,11 +448,26 @@ final class AppModel: ObservableObject {
 
     // MARK: - 主题
 
+    private func beginThemeOperation() -> Bool {
+        guard !themeBusy, !phase.isBusy else { return false }
+        themeBusy = true
+        return true
+    }
+
+    private func endThemeOperation() {
+        themeBusy = false
+    }
+
     func loadThemeCatalog() {
+        guard beginThemeOperation() else { return }
         let host = ipText.trimmingCharacters(in: .whitespaces)
-        guard !host.isEmpty else { return }
+        guard !host.isEmpty else {
+            endThemeOperation()
+            return
+        }
         let port = (Int(portText) ?? 16868) + 1
         Task.detached(priority: .userInitiated) {
+            defer { _ = Task { @MainActor in self.endThemeOperation() } }
             do {
                 let client = try ThemeClient(host: host, port: port)
                 defer { client.close() }
@@ -455,10 +487,15 @@ final class AppModel: ObservableObject {
     }
 
     func selectTheme(_ slot: Int) {
+        guard beginThemeOperation() else { return }
         let host = ipText.trimmingCharacters(in: .whitespaces)
         let port = (Int(portText) ?? 16868) + 1
-        guard !host.isEmpty else { return }
+        guard !host.isEmpty else {
+            endThemeOperation()
+            return
+        }
         Task.detached(priority: .userInitiated) {
+            defer { _ = Task { @MainActor in self.endThemeOperation() } }
             do {
                 let client = try ThemeClient(host: host, port: port)
                 defer { client.close() }
@@ -475,10 +512,15 @@ final class AppModel: ObservableObject {
     }
 
     func deleteTheme(_ slot: Int) {
+        guard beginThemeOperation() else { return }
         let host = ipText.trimmingCharacters(in: .whitespaces)
         let port = (Int(portText) ?? 16868) + 1
-        guard !host.isEmpty else { return }
+        guard !host.isEmpty else {
+            endThemeOperation()
+            return
+        }
         Task.detached(priority: .userInitiated) {
+            defer { _ = Task { @MainActor in self.endThemeOperation() } }
             do {
                 let client = try ThemeClient(host: host, port: port)
                 defer { client.close() }
@@ -513,14 +555,17 @@ final class AppModel: ObservableObject {
     }
 
     private func uploadTheme(bytes: [UInt8], activate: Bool) {
+        guard beginThemeOperation() else { return }
         let host = ipText.trimmingCharacters(in: .whitespaces)
         let port = (Int(portText) ?? 16868) + 1
         guard !host.isEmpty else {
+            endThemeOperation()
             appendLog("请先取得车机 IP", .warning)
             return
         }
         themeProgress = 0
         Task.detached(priority: .userInitiated) {
+            defer { _ = Task { @MainActor in self.endThemeOperation() } }
             do {
                 let theme = try ThemePackage.validate(bytes)
                 await MainActor.run {
@@ -539,7 +584,10 @@ final class AppModel: ObservableObject {
                     self.themeProgress = 1
                 }
             } catch {
-                await MainActor.run { self.appendLog("上传主题失败：\(error.localizedDescription)", .error) }
+                await MainActor.run {
+                    self.themeProgress = 0
+                    self.appendLog("上传主题失败：\(error.localizedDescription)", .error)
+                }
             }
         }
     }

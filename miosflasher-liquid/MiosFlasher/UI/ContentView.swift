@@ -114,7 +114,7 @@ struct ContentView: View {
     private var connectSection: some View {
         Card("1 · 连接车辆", subtitle: "BLE 握手 → Encryption2 认证，成功后自动读取仪表版本") {
             HStack(spacing: 10) {
-                ActionButton(title: "扫描车辆", tint: Palette.blue) {
+                ActionButton(title: "扫描车辆", tint: Palette.blue, enabled: !model.phase.isBusy && !model.isConnected && !model.themeBusy) {
                     model.startScan()
                 }
                 ActionButton(title: "临时配对", tint: Palette.amber, filled: true, enabled: model.phase == .awaitingPair) {
@@ -122,7 +122,7 @@ struct ContentView: View {
                 }
             }
 
-            ActionButton(title: "清除本机配对密钥", tint: Palette.red, filled: false, enabled: !model.phase.isBusy) {
+            ActionButton(title: "清除本机配对密钥", tint: Palette.red, filled: false, enabled: model.canClearPairingKeys) {
                 confirmingKeyReset = true
             }
             Text("只删除此 iPhone 保存的全部车辆配对密钥，不影响车机；下次连接需重新临时配对。")
@@ -158,6 +158,7 @@ struct ContentView: View {
                             .background(GlassField(cornerRadius: 15))
                         }
                         .buttonStyle(.plain)
+                        .disabled(model.phase.isBusy || model.isConnected || model.themeBusy)
                     }
                 }
             }
@@ -218,10 +219,10 @@ struct ContentView: View {
             }
 
             HStack(spacing: 10) {
-                ActionButton(title: "加入热点", tint: Palette.blue, enabled: model.wifi != nil) {
+                ActionButton(title: "加入热点", tint: Palette.blue, enabled: model.wifi != nil && !model.phase.isBusy && !model.themeBusy) {
                     model.joinHotspot()
                 }
-                ActionButton(title: "探测车机", tint: Palette.green, enabled: model.hotspotReady) {
+                ActionButton(title: "探测车机", tint: Palette.green, enabled: model.hotspotReady && !model.phase.isBusy && !model.themeBusy) {
                     model.probeHost()
                 }
             }
@@ -258,7 +259,7 @@ struct ContentView: View {
                     ActionButton(
                         title: firmware == .mios ? "刷入 mios-tft v1.3.0" : "回滚官方 2.5.15",
                         tint: firmware == .mios ? Palette.blue : Palette.amber,
-                        enabled: model.hotspotReady && !model.phase.isBusy
+                        enabled: model.hotspotReady && !model.phase.isBusy && !model.themeBusy
                     ) {
                         model.flashBuiltin(firmware)
                     }
@@ -267,7 +268,7 @@ struct ContentView: View {
                 .background(GlassField(cornerRadius: 17))
             }
 
-            ActionButton(title: "选择自定义固件…", tint: Palette.altButton, filled: false, enabled: !model.phase.isBusy) {
+            ActionButton(title: "选择自定义固件…", tint: Palette.altButton, filled: false, enabled: !model.phase.isBusy && !model.themeBusy) {
                 importingFirmware = true
             }
 
@@ -321,19 +322,29 @@ struct ContentView: View {
                     }
                     .padding(11)
                     .background(GlassField(cornerRadius: 14))
+                    .disabled(model.phase.isBusy || model.themeBusy)
                 }
             }
 
             HStack(spacing: 10) {
-                ActionButton(title: "上传内置 EVA 主题", tint: Palette.blue, enabled: model.hotspotReady) {
+                ActionButton(title: "上传内置 EVA 主题", tint: Palette.blue, enabled: model.hotspotReady && !model.phase.isBusy && !model.themeBusy) {
                     model.uploadBundledTheme()
                 }
-                ActionButton(title: "选择 .ntm…", tint: Palette.altButton, filled: false) {
+                ActionButton(title: "选择 .ntm…", tint: Palette.altButton, filled: false, enabled: model.hotspotReady && !model.phase.isBusy && !model.themeBusy) {
                     importingTheme = true
                 }
             }
-            ActionButton(title: "刷新主题目录", tint: Palette.altButton, filled: false, enabled: model.hotspotReady) {
+            ActionButton(title: "刷新主题目录", tint: Palette.altButton, filled: false, enabled: model.hotspotReady && !model.phase.isBusy && !model.themeBusy) {
                 model.loadThemeCatalog()
+            }
+            if model.themeBusy && model.themeProgress == 0 {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .scaleEffect(0.75)
+                    Text("正在执行主题操作，请稍候…")
+                        .font(.system(size: 11))
+                        .foregroundColor(Palette.muted)
+                }
             }
             if model.themeProgress > 0 {
                 ProgressBar(value: model.themeProgress, tint: Palette.green, label: String(format: "上传 %.1f%%", model.themeProgress * 100))
