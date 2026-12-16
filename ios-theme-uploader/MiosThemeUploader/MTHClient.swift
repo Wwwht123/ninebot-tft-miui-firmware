@@ -729,10 +729,11 @@ private final class UDPTransport: MTHTransport {
                     if sent <= 0 { throw MTHError.connectionClosed }
                 }
 
-                var buffer = Data(count: 1200)
+                let bufferCapacity = 1200
+                var buffer = Data(count: bufferCapacity)
                 let received = try buffer.withUnsafeMutableBytes { rawBuffer -> Int in
                     guard let base = rawBuffer.baseAddress else { return -1 }
-                    let count = recv(fd, base, buffer.count, 0)
+                    let count = recv(fd, base, bufferCapacity, 0)
                     if count < 0 {
                         if errno == EAGAIN || errno == EWOULDBLOCK { throw MTHError.timeout }
                         if errno == EINTR { throw MTHError.timeout }
