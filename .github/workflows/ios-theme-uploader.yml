@@ -1,0 +1,56 @@
+name: Build iOS Theme Uploader IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master, ios-theme-uploader]
+    paths:
+      - "ios-theme-uploader/**"
+      - ".github/workflows/ios-theme-uploader.yml"
+
+jobs:
+  build:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: ios-theme-uploader
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Build unsigned app
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project MiosThemeUploader.xcodeproj \
+            -scheme MiosThemeUploader \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_ENTITLEMENTS="" \
+            build
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -type d | head -n 1)"
+          test -n "$APP_PATH"
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry MiosThemeUploader-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MiosThemeUploader-unsigned-ipa
+          path: ios-theme-uploader/MiosThemeUploader-unsigned.ipa
+          retention-days: 30
