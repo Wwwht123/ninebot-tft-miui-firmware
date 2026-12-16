@@ -485,6 +485,14 @@ final class AppModel: ObservableObject {
         return (endpoint.host, endpoint.port + 1)
     }
 
+    /// 每次目录读取都新建 TCP 会话（对齐安卓 queryCatalog），避免复用长传后的连接。
+    nonisolated private static func fetchCatalog(host: String, port: Int) throws -> ThemeCatalog {
+        let client = try ThemeClient(host: host, port: port)
+        defer { client.close() }
+        let hello = try client.hello()
+        return try client.listThemes(maxThemeBytes: hello.maxAllowed)
+    }
+
     func loadThemeCatalog() {
         guard beginThemeOperation() else { return }
         guard let endpoint = themeEndpoint() else {
@@ -496,19 +504,32 @@ final class AppModel: ObservableObject {
         let port = endpoint.port
         Task.detached(priority: .userInitiated) {
             defer { _ = Task { @MainActor in self.endThemeOperation() } }
-            do {
-                let client = try ThemeClient(host: host, port: port)
-                defer { client.close() }
-                let hello = try client.hello()
-                let catalog = try client.listThemes(maxThemeBytes: hello.maxAllowed)
+            var loaded: ThemeCatalog?
+            var lastError: Error?
+            for attempt in 1...3 {
+                do {
+                    loaded = try Self.fetchCatalog(host: host, port: port)
+                    break
+                } catch {
+                    lastError = error
+                    if attempt < 3 {
+                        await MainActor.run {
+                            self.appendLog("读取主题目录失败：\(error.localizedDescription)，正在重试 \(attempt)/2", .warning)
+                        }
+                        Thread.sleep(forTimeInterval: 0.25)
+                    }
+                }
+            }
+            if let catalog = loaded {
                 await MainActor.run {
                     self.catalog = catalog
                     let used = catalog.slots.filter { $0.used }.count
                     self.appendLog("主题目录：\(used)/8 槽位已用，当前显示槽位 #\(catalog.activeSlot)", .info)
                 }
-            } catch {
+            } else {
+                let reason = lastError?.localizedDescription ?? "未知错误"
                 await MainActor.run {
-                    self.appendLog("读取主题目录失败：\(error.localizedDescription)", .warning)
+                    self.appendLog("读取主题目录失败：\(reason)", .warning)
                 }
             }
         }
@@ -521,21 +542,47 @@ final class AppModel: ObservableObject {
             appendLog("主题服务地址无效", .warning)
             return
         }
+        guard let info = catalog.slots.first(where: { $0.slot == slot }), info.used else {
+            endThemeOperation()
+            appendLog("槽位 #\(slot) 当前没有可显示的主题，请先刷新主题目录", .warning)
+            return
+        }
+        let expectedSeq = catalog.seq
+        let expectedCRC = info.crc32
         let host = endpoint.host
         let port = endpoint.port
         Task.detached(priority: .userInitiated) {
             defer { _ = Task { @MainActor in self.endThemeOperation() } }
             do {
                 let client = try ThemeClient(host: host, port: port)
-                defer { client.close() }
-                let active = try client.select(slot: slot)
+                let active: Int
+                do {
+                    active = try client.select(slot: slot, expectedCatalogSeq: expectedSeq, expectedSlotCRC32: expectedCRC)
+                } catch {
+                    client.close()
+                    throw error
+                }
+                client.close()
                 await MainActor.run {
                     self.appendLog("已切换主题：槽位 #\(active)", .success)
                 }
-                let catalog = try client.listThemes(maxThemeBytes: 0)
-                await MainActor.run { self.catalog = catalog }
+                do {
+                    let refreshed = try Self.fetchCatalog(host: host, port: port)
+                    await MainActor.run { self.catalog = refreshed }
+                } catch {
+                    await MainActor.run {
+                        self.appendLog("主题已切换，但刷新目录失败：\(error.localizedDescription)（可点“刷新主题目录”重试）", .warning)
+                    }
+                }
             } catch {
-                await MainActor.run { self.appendLog("切换主题失败：\(error.localizedDescription)", .error) }
+                if let refreshed = try? Self.fetchCatalog(host: host, port: port), refreshed.activeSlot == slot {
+                    await MainActor.run {
+                        self.catalog = refreshed
+                        self.appendLog("已切换主题：槽位 #\(slot)（核对目录确认）", .success)
+                    }
+                } else {
+                    await MainActor.run { self.appendLog("切换主题失败：\(error.localizedDescription)", .error) }
+                }
             }
         }
     }
@@ -547,19 +594,45 @@ final class AppModel: ObservableObject {
             appendLog("主题服务地址无效", .warning)
             return
         }
+        guard let info = catalog.slots.first(where: { $0.slot == slot }), info.used else {
+            endThemeOperation()
+            appendLog("槽位 #\(slot) 当前没有可删除的主题，请先刷新主题目录", .warning)
+            return
+        }
+        let expectedSeq = catalog.seq
+        let expectedCRC = info.crc32
         let host = endpoint.host
         let port = endpoint.port
         Task.detached(priority: .userInitiated) {
             defer { _ = Task { @MainActor in self.endThemeOperation() } }
             do {
                 let client = try ThemeClient(host: host, port: port)
-                defer { client.close() }
-                _ = try client.delete(slot: slot)
+                do {
+                    _ = try client.delete(slot: slot, expectedCatalogSeq: expectedSeq, expectedSlotCRC32: expectedCRC)
+                } catch {
+                    client.close()
+                    throw error
+                }
+                client.close()
                 await MainActor.run { self.appendLog("已删除槽位 #\(slot) 的主题", .success) }
-                let catalog = try client.listThemes(maxThemeBytes: 0)
-                await MainActor.run { self.catalog = catalog }
+                do {
+                    let refreshed = try Self.fetchCatalog(host: host, port: port)
+                    await MainActor.run { self.catalog = refreshed }
+                } catch {
+                    await MainActor.run {
+                        self.appendLog("主题已删除，但刷新目录失败：\(error.localizedDescription)（可点“刷新主题目录”重试）", .warning)
+                    }
+                }
             } catch {
-                await MainActor.run { self.appendLog("删除主题失败：\(error.localizedDescription)", .error) }
+                if let refreshed = try? Self.fetchCatalog(host: host, port: port),
+                   let state = refreshed.slots.first(where: { $0.slot == slot }), !state.used {
+                    await MainActor.run {
+                        self.catalog = refreshed
+                        self.appendLog("槽位 #\(slot) 已是空槽（核对目录确认）", .success)
+                    }
+                } else {
+                    await MainActor.run { self.appendLog("删除主题失败：\(error.localizedDescription)", .error) }
+                }
             }
         }
     }
@@ -601,17 +674,33 @@ final class AppModel: ObservableObject {
                 await MainActor.run {
                     self.appendLog("主题包校验通过：\(theme.title)（\(theme.slug)）", .success)
                 }
-                let client = try ThemeClient(host: host, port: port)
-                defer { client.close() }
                 let callbacks = (
                     log: { text in DispatchQueue.main.async { self.appendLog(text, .info) } },
                     progress: { value in DispatchQueue.main.async { self.themeProgress = value } }
                 )
-                _ = try client.upload(theme, activateNow: activate, log: callbacks.log, progress: callbacks.progress)
-                let catalog = try client.listThemes(maxThemeBytes: 0)
+                let installed: Int
+                do {
+                    let client = try ThemeClient(host: host, port: port)
+                    do {
+                        installed = try client.upload(theme, activateNow: activate, log: callbacks.log, progress: callbacks.progress)
+                    } catch {
+                        client.close()
+                        throw error
+                    }
+                    client.close()
+                }
                 await MainActor.run {
-                    self.catalog = catalog
                     self.themeProgress = 1
+                    self.appendLog("主题安装完成，槽位 #\(installed)", .success)
+                }
+                do {
+                    // 上传结束后用全新的 TCP 会话刷新目录，不复用长传连接。
+                    let catalog = try Self.fetchCatalog(host: host, port: port)
+                    await MainActor.run { self.catalog = catalog }
+                } catch {
+                    await MainActor.run {
+                        self.appendLog("主题已安装，但刷新目录失败：\(error.localizedDescription)（可点“刷新主题目录”重试）", .warning)
+                    }
                 }
             } catch {
                 await MainActor.run {

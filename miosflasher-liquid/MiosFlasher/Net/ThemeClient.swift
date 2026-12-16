@@ -16,7 +16,7 @@ struct ThemeSlot: Identifiable {
 struct ThemeCatalog {
     let activeSlot: Int
     let activeState: Int
-    let seq: Int
+    let seq: UInt32
     let maxThemeBytes: Int
     let slots: [ThemeSlot]
 
@@ -63,10 +63,14 @@ final class ThemeClient {
         }
     }
 
-    private let socket: TCPSocket
+    private var socket: TCPSocket
+    private let host: String
+    private let port: Int
     private var requestId = 0
 
     init(host: String, port: Int) throws {
+        self.host = host
+        self.port = port
         let socket = TCPSocket()
         do {
             try socket.connect(host: host, port: port, timeout: 8)
@@ -100,8 +104,8 @@ final class ThemeClient {
         packet.append(UInt8(slot & 0xFF))
         packet.append(0)
         packet.append(contentsOf: ByteFormat.le32(Int32(currentRequestId)))
-        packet.append(contentsOf: ByteFormat.le32(Int32(offset)))
-        packet.append(contentsOf: ByteFormat.le32(Int32(length)))
+        packet.append(contentsOf: ByteFormat.le32(UInt32(truncatingIfNeeded: offset)))
+        packet.append(contentsOf: ByteFormat.le32(UInt32(truncatingIfNeeded: length)))
         packet.append(contentsOf: ByteFormat.le32(crc32))
         packet.append(contentsOf: payload)
 
@@ -113,9 +117,11 @@ final class ThemeClient {
             throw ThemeError.badResponse("包长度 \(total)")
         }
         let responseBytes = try readExactly(total, timeout: timeout)
-        guard responseBytes.leU32(0) == ThemeClient.magic,
-              responseBytes.u8(4) == ThemeClient.version else {
-            throw ThemeError.badResponse("包头")
+        let respMagic = responseBytes.leU32(0)
+        let respVersion = responseBytes.u8(4)
+        guard respMagic == ThemeClient.magic, respVersion == ThemeClient.version else {
+            let prefix = responseBytes.prefix(8).map { String(format: "%02X", $0) }.joined(separator: " ")
+            throw ThemeError.badResponse("包头（magic=0x\(String(format: "%08X", respMagic)), ver=\(respVersion), len=\(total), 前8字节 \(prefix)）")
         }
         let responseOp = responseBytes.u8(5)
         guard responseOp == (op.rawValue | 0x80) else {
@@ -152,6 +158,44 @@ final class ThemeClient {
 
     // MARK: - 业务
 
+    /// 关闭旧连接、重新建立 TCP 并完成 MTH1 HELLO。安卓端在长传中断后同样按此流程恢复。
+    private func recoverAndHello() throws {
+        socket.close()
+        Thread.sleep(forTimeInterval: 0.12)
+        let next = TCPSocket()
+        do {
+            try next.connect(host: host, port: port, timeout: 3)
+        } catch {
+            throw ThemeError.openFailed(error.localizedDescription)
+        }
+        socket = next
+        let response = try call(.hello, timeout: 5)
+        guard response.length == 1 else { throw ThemeError.badResponse("重连握手 ABI=\(response.length)") }
+    }
+
+    private func isFatalUploadError(_ error: Error) -> Bool {
+        guard let themeError = error as? ThemeError else { return false }
+        switch themeError {
+        case .rejected(let status, _, _):
+            return [2, 3, 6, 7].contains(status)
+        case .tooLarge, .slotMismatch:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func isSameSessionRetryable(_ error: ThemeError) -> Bool {
+        switch error {
+        case .rejected(let status, _, _):
+            return status == 4 || status == 5
+        case .tooLarge, .slotMismatch:
+            return false
+        default:
+            return true
+        }
+    }
+
     /// 握手：返回车机允许的最大主题字节数与 NTM ABI 版本。
     func hello() throws -> (maxAllowed: Int, abiVersion: Int) {
         let response = try call(.hello)
@@ -179,27 +223,51 @@ final class ThemeClient {
         return ThemeCatalog(
             activeSlot: response.slot,
             activeState: response.offset & 0xFF,
-            seq: Int(response.crc32),
+            seq: response.crc32,
             maxThemeBytes: maxThemeBytes,
             slots: slots
         )
     }
 
+    /// 切换显示主题。从目录发起时必须携带目录 seq 与槽位 CRC（对齐安卓 enforceIdentity）。
     @discardableResult
-    func select(slot: Int) throws -> Int {
+    func select(slot: Int, expectedCatalogSeq: UInt32 = 0, expectedSlotCRC32: UInt32 = 0) throws -> Int {
         guard slot >= 0, slot < ThemeClient.maxSlots else { throw ThemeError.slotMismatch(slot) }
-        let response = try call(.select, slot: slot, timeout: 8)
+        let enforce = expectedCatalogSeq != 0 || expectedSlotCRC32 != 0
+        let response = try call(
+            .select,
+            slot: slot,
+            offset: enforce ? Int(expectedCatalogSeq) : 0,
+            length: enforce ? 1 : 0,
+            crc32: enforce ? expectedSlotCRC32 : 0,
+            timeout: 8
+        )
+        guard response.slot == slot else {
+            throw ThemeError.badResponse("切换确认 slot=\(response.slot)，期望 \(slot)")
+        }
         return response.slot
     }
 
+    /// 删除槽位。必须携带目录 seq 与槽位 CRC，否则车机会以 status=1 拒绝。
     @discardableResult
-    func delete(slot: Int) throws -> Int {
+    func delete(slot: Int, expectedCatalogSeq: UInt32, expectedSlotCRC32: UInt32) throws -> Int {
         guard slot >= 0, slot < ThemeClient.maxSlots else { throw ThemeError.slotMismatch(slot) }
-        let response = try call(.delete, slot: slot, timeout: 8)
+        let response = try call(
+            .delete,
+            slot: slot,
+            offset: Int(expectedCatalogSeq),
+            length: 1,
+            crc32: expectedSlotCRC32,
+            timeout: 8
+        )
+        guard response.slot == slot else {
+            throw ThemeError.badResponse("删除确认 slot=\(response.slot)，期望 \(slot)")
+        }
         return response.slot
     }
 
     /// 上传：BEGIN(slug) → DATA(384B/片) → COMMIT（可选立即切换）。
+    /// DATA 阶段链路异常时自动重连、重新 HELLO，并从车机最后确认的 offset 续传。
     func upload(
         _ theme: ThemePackage,
         activateNow: Bool,
@@ -210,9 +278,39 @@ final class ThemeClient {
         if handshake.maxAllowed > 0, theme.bytes.count > handshake.maxAllowed {
             throw ThemeError.tooLarge(theme.bytes.count, handshake.maxAllowed)
         }
-
         let totalBytes = theme.bytes.count
         let fullCRC = CRC32.compute(theme.bytes)
+
+        var fullRestarts = 0
+        while true {
+            do {
+                return try uploadOnce(
+                    theme,
+                    totalBytes: totalBytes,
+                    fullCRC: fullCRC,
+                    activateNow: activateNow,
+                    log: log,
+                    progress: progress
+                )
+            } catch {
+                if isFatalUploadError(error) || fullRestarts >= 2 {
+                    throw error
+                }
+                fullRestarts += 1
+                log("上传中断（\(error.localizedDescription)），重新建立连接并从头重试（第 \(fullRestarts)/2 次）")
+                try? recoverAndHello()
+            }
+        }
+    }
+
+    private func uploadOnce(
+        _ theme: ThemePackage,
+        totalBytes: Int,
+        fullCRC: UInt32,
+        activateNow: Bool,
+        log: (String) -> Void,
+        progress: (Double) -> Void
+    ) throws -> Int {
         let begin = try call(
             .begin,
             slot: activateNow ? 1 : 0,
@@ -231,47 +329,86 @@ final class ThemeClient {
         log("已分配槽位 #\(slot)，开始上传「\(theme.title)」（\(totalBytes) 字节）")
 
         var offset = 0
-        var retries = 0
+        var offsetRetries = 0
+        var sessionReconnects = 0
         while offset < totalBytes {
             let end = min(offset + ThemeClient.chunkSize, totalBytes)
             let chunk = theme.bytes.slice(offset, end)
-            let response = try call(
-                .data,
-                slot: slot,
-                offset: offset,
-                length: chunk.count,
-                crc32: CRC32.compute(chunk),
-                payload: chunk,
-                timeout: 8
-            )
-            guard response.offset > offset, response.offset <= end else {
-                retries += 1
-                if retries > 5 { throw ThemeError.badResponse("分片确认偏移 \(response.offset)") }
-                log("分片确认偏移异常（\(response.offset)，本次 \(offset)…\(end)），重试第 \(retries)/5 次")
-                continue
-            }
-            if response.offset < end {
-                log("车机确认部分分片：\(offset)…\(response.offset)，从下一片继续")
-            }
-            offset = response.offset
-            retries = 0
-            progress(Double(offset) / Double(totalBytes))
-            if offset % (ThemeClient.chunkSize * 8) == 0 || offset == totalBytes {
-                log(String(format: "主题上传 %ld/%ld 字节 (%.1f%%)", offset, totalBytes, Double(offset) / Double(totalBytes) * 100))
+            do {
+                let response = try call(
+                    .data,
+                    slot: slot,
+                    offset: offset,
+                    length: chunk.count,
+                    crc32: CRC32.compute(chunk),
+                    payload: chunk,
+                    timeout: 8
+                )
+                guard response.slot == slot, response.offset > offset, response.offset <= end else {
+                    offsetRetries += 1
+                    if offsetRetries > 8 { throw ThemeError.badResponse("分片确认 slot=\(response.slot), offset=\(response.offset)，本次 \(offset)…\(end)") }
+                    log("分片确认异常（slot=\(response.slot), offset=\(response.offset)，本次 \(offset)…\(end)），重连后续传第 \(offsetRetries)/8 次")
+                    try recoverAndHello()
+                    continue
+                }
+                if response.offset < end {
+                    log("车机确认部分分片：\(offset)…\(response.offset)，从下一片继续")
+                }
+                offset = response.offset
+                offsetRetries = 0
+                sessionReconnects = 0
+                progress(Double(offset) / Double(totalBytes))
+                if offset % (ThemeClient.chunkSize * 8) == 0 || offset == totalBytes {
+                    log(String(format: "主题上传 %ld/%ld 字节 (%.1f%%)", offset, totalBytes, Double(offset) / Double(totalBytes) * 100))
+                }
+            } catch let themeError as ThemeError {
+                guard isSameSessionRetryable(themeError) else { throw themeError }
+                sessionReconnects += 1
+                if sessionReconnects > 24 { throw themeError }
+                log("链路波动，自动重连并续传（第 \(sessionReconnects)/24 次，从 \(offset) 字节继续）")
+                try recoverAndHello()
+            } catch {
+                sessionReconnects += 1
+                if sessionReconnects > 24 { throw error }
+                log("链路中断，自动重连并续传（第 \(sessionReconnects)/24 次，从 \(offset) 字节继续）")
+                try recoverAndHello()
             }
         }
 
-        let commit = try call(.commit, slot: slot, offset: 0, length: 0, crc32: fullCRC, timeout: 14)
-        committed = true
-        guard commit.offset == slot, (!activateNow || commit.slot == slot) else {
-            throw ThemeError.badResponse("提交确认 slot=\(commit.slot), offset=\(commit.offset), 期望 \(slot)")
+        var commitRetries = 0
+        while true {
+            do {
+                let commit = try call(.commit, slot: slot, offset: 0, length: 0, crc32: fullCRC, timeout: 14)
+                guard commit.offset == slot, (!activateNow || commit.slot == slot) else {
+                    throw ThemeError.badResponse("提交确认 slot=\(commit.slot), offset=\(commit.offset), 期望 \(slot)")
+                }
+                committed = true
+                let installed = activateNow ? commit.slot : commit.offset
+                if activateNow {
+                    log("主题「\(theme.title)」已提交并切换显示，槽位 #\(installed)")
+                } else {
+                    log("主题「\(theme.title)」已提交，安装槽位 #\(installed)")
+                }
+                return installed
+            } catch let error as ThemeError where !isSameSessionRetryable(error) {
+                throw error
+            } catch {
+                commitRetries += 1
+                if commitRetries > 3 { throw error }
+                log("提交响应异常，重连核对车机主题状态（第 \(commitRetries)/3 次）")
+                var recovered = false
+                for _ in 0..<3 {
+                    do { try recoverAndHello(); recovered = true; break } catch { Thread.sleep(forTimeInterval: 0.2) }
+                }
+                if recovered, let catalog = try? listThemes(maxThemeBytes: 0),
+                   let state = catalog.slots.first(where: { $0.slot == slot }),
+                   state.used, state.crc32 == fullCRC, state.size == totalBytes,
+                   !activateNow || catalog.activeSlot == slot {
+                    committed = true
+                    log("核对目录确认主题「\(theme.title)」已提交，槽位 #\(slot)")
+                    return slot
+                }
+            }
         }
-        let installed = activateNow ? commit.slot : commit.offset
-        if activateNow {
-            log("主题「\(theme.title)」已提交并切换显示，槽位 #\(installed)")
-        } else {
-            log("主题「\(theme.title)」已提交，安装槽位 #\(installed)")
-        }
-        return installed
     }
 }

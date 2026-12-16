@@ -104,6 +104,9 @@ final class TCPSocket {
         guard fcntl(descriptor, F_SETFL, flags & ~O_NONBLOCK) >= 0 else { return false }
         var value: Int32 = 1
         setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &value, socklen_t(MemoryLayout<Int32>.size))
+        // 小包请求（主题 DATA 384B/片）禁用 Nagle，避免与延迟确认叠加造成长传卡顿。
+        var noDelay: Int32 = 1
+        setsockopt(descriptor, IPPROTO_TCP, TCP_NODELAY, &noDelay, socklen_t(MemoryLayout<Int32>.size))
         var tv = makeTimeval(timeout)
         setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
