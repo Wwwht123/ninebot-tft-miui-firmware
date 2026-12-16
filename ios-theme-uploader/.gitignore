@@ -1,0 +1,8 @@
+MiosThemeUploader.xcodeproj/
+MiosThemeUploader/Info.plist
+build/
+DerivedData/
+Payload/
+*.ipa
+*.zip
+.DS_Store
