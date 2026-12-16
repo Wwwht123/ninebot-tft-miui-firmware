@@ -95,6 +95,11 @@ final class BLEVehicleClient: NSObject {
     private var characteristicsContinuation: CheckedContinuation<Void, Error>?
     private var characteristicsService: CBService?
     private var notifyContinuation: CheckedContinuation<Void, Error>?
+    // 每次等待都有独立编号，旧连接的超时计时器不能终止新的连接流程。
+    private var connectGeneration = 0
+    private var servicesGeneration = 0
+    private var characteristicsGeneration = 0
+    private var notifyGeneration = 0
 
     private final class Pending {
         let label: String
@@ -157,10 +162,12 @@ final class BLEVehicleClient: NSObject {
         peripheral.delegate = self
 
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            connectGeneration += 1
+            let generation = connectGeneration
             connectContinuation = continuation
             central.connect(peripheral, options: nil)
             DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
-                guard let self, let cont = self.connectContinuation else { return }
+                guard let self, self.connectGeneration == generation, let cont = self.connectContinuation else { return }
                 self.connectContinuation = nil
                 central.cancelPeripheralConnection(peripheral)
                 cont.resume(throwing: BLEError.timeout("BLE 连接"))
@@ -180,10 +187,12 @@ final class BLEVehicleClient: NSObject {
     private func discoverServices() async throws {
         guard let peripheral else { throw BLEError.notConnected }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            servicesGeneration += 1
+            let generation = servicesGeneration
             servicesContinuation = continuation
             peripheral.discoverServices([BLEVehicleClient.nordicService, BLEVehicleClient.ninebotService])
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
-                guard let self, let cont = self.servicesContinuation else { return }
+                guard let self, self.servicesGeneration == generation, let cont = self.servicesContinuation else { return }
                 self.servicesContinuation = nil
                 cont.resume(throwing: BLEError.timeout("发现服务"))
             }
@@ -217,11 +226,13 @@ final class BLEVehicleClient: NSObject {
         let tx = isNordic ? BLEVehicleClient.nordicTX : BLEVehicleClient.ninebotTX
         let rx = isNordic ? BLEVehicleClient.nordicRX : BLEVehicleClient.ninebotRX
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            characteristicsGeneration += 1
+            let generation = characteristicsGeneration
             characteristicsContinuation = continuation
             characteristicsService = service
             peripheral.discoverCharacteristics([tx, rx], for: service)
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
-                guard let self, let cont = self.characteristicsContinuation else { return }
+                guard let self, self.characteristicsGeneration == generation, let cont = self.characteristicsContinuation else { return }
                 self.characteristicsContinuation = nil
                 self.characteristicsService = nil
                 cont.resume(throwing: BLEError.timeout("发现特征值"))
@@ -232,10 +243,12 @@ final class BLEVehicleClient: NSObject {
     private func enableNotifications() async throws {
         guard let peripheral, let rx = rxCharacteristic else { throw BLEError.characteristicMissing }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            notifyGeneration += 1
+            let generation = notifyGeneration
             notifyContinuation = continuation
             peripheral.setNotifyValue(true, for: rx)
             DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
-                guard let self, let cont = self.notifyContinuation else { return }
+                guard let self, self.notifyGeneration == generation, let cont = self.notifyContinuation else { return }
                 self.notifyContinuation = nil
                 cont.resume(throwing: BLEError.timeout("开启通知"))
             }
@@ -255,7 +268,8 @@ final class BLEVehicleClient: NSObject {
         let response = try await awaitFrame(label: "Encryption2 握手", initial: true, wire: wire, timeout: 10) {
             $0.count >= 37 && $0[3] == 4 && $0[5] == 91
         }
-        let decrypted = try encryption.decryptInitial(response)
+        // awaitFrame 在 initial 模式下已经用 decryptInitial 解出明文，这里不能再解一次。
+        let decrypted = response
         guard decrypted.count >= 37 else { throw BLEError.badResponse("握手缺少 14 字节 SN") }
 
         func normalizedSerial(_ bytes: [UInt8]) -> String {
@@ -659,6 +673,8 @@ extension BLEVehicleClient: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        guard peripheral === self.peripheral else { return }
+        connectGeneration += 1
         if let cont = connectContinuation {
             connectContinuation = nil
             cont.resume()
@@ -666,6 +682,8 @@ extension BLEVehicleClient: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        guard peripheral === self.peripheral else { return }
+        connectGeneration += 1
         if let cont = connectContinuation {
             connectContinuation = nil
             cont.resume(throwing: BLEError.disconnected(error?.localizedDescription ?? "连接失败"))
@@ -673,6 +691,11 @@ extension BLEVehicleClient: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        guard peripheral === self.peripheral else { return }
+        connectGeneration += 1
+        servicesGeneration += 1
+        characteristicsGeneration += 1
+        notifyGeneration += 1
         let reason = error?.localizedDescription ?? "已断开"
         isAuthenticated = false
         if let cont = connectContinuation {
@@ -703,7 +726,8 @@ extension BLEVehicleClient: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-        guard let cont = servicesContinuation else { return }
+        guard peripheral === self.peripheral, let cont = servicesContinuation else { return }
+        servicesGeneration += 1
         servicesContinuation = nil
         if let error {
             cont.resume(throwing: error)
@@ -713,7 +737,8 @@ extension BLEVehicleClient: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
-        guard service === characteristicsService, let cont = characteristicsContinuation else { return }
+        guard peripheral === self.peripheral, service === characteristicsService, let cont = characteristicsContinuation else { return }
+        characteristicsGeneration += 1
         characteristicsContinuation = nil
         characteristicsService = nil
         if let error {
@@ -738,7 +763,8 @@ extension BLEVehicleClient: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
-        guard let cont = notifyContinuation else { return }
+        guard peripheral === self.peripheral, let cont = notifyContinuation else { return }
+        notifyGeneration += 1
         notifyContinuation = nil
         if let error {
             cont.resume(throwing: error)
@@ -748,7 +774,7 @@ extension BLEVehicleClient: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard error == nil, let data = characteristic.value else { return }
+        guard peripheral === self.peripheral, error == nil, let data = characteristic.value else { return }
         ingest([UInt8](data))
     }
 }
