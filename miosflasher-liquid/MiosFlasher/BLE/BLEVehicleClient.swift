@@ -95,11 +95,13 @@ final class BLEVehicleClient: NSObject {
     private var characteristicsContinuation: CheckedContinuation<Void, Error>?
     private var characteristicsService: CBService?
     private var notifyContinuation: CheckedContinuation<Void, Error>?
+    private var writeContinuation: CheckedContinuation<Void, Error>?
     // 每次等待都有独立编号，旧连接的超时计时器不能终止新的连接流程。
     private var connectGeneration = 0
     private var servicesGeneration = 0
     private var characteristicsGeneration = 0
     private var notifyGeneration = 0
+    private var writeGeneration = 0
 
     private final class Pending {
         let label: String
@@ -335,9 +337,10 @@ final class BLEVehicleClient: NSObject {
         highestReceived = -1
 
         let authFrame = Hex.bytes("5AA50E3E045D00") + identity.serialBytes
-        for attempt in 0..<3 {
+        for _ in 0..<3 {
             try await sendEncryptedNoWait(authFrame)
-            if attempt < 2 { try await Task.sleep(nanoseconds: 510_000_000) }
+            // 与 Android 完全一致：每帧间隔 510ms，第三帧发送后同样等待 510ms 再发配对请求。
+            try await Task.sleep(nanoseconds: 510_000_000)
         }
         onStatus?("已发送配对认证帧，请按车把上的确认键…")
 
@@ -563,15 +566,34 @@ final class BLEVehicleClient: NSObject {
 
     private func write(wire: [UInt8]) async throws {
         guard let peripheral, let tx = txCharacteristic else { throw BLEError.characteristicMissing }
-        let preference: CBCharacteristicWriteType = tx.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
+        // 优先使用带 GATT 应答的写入，逐包等待外设确认，避免无应答队列丢包或写得太快。
+        let useResponse = tx.properties.contains(.write)
+        let preference: CBCharacteristicWriteType = useResponse ? .withResponse : .withoutResponse
         let chunkSize = max(20, peripheral.maximumWriteValueLength(for: preference))
         var offset = 0
         while offset < wire.count {
             let end = min(offset + chunkSize, wire.count)
-            peripheral.writeValue(Data(wire[offset..<end]), for: tx, type: preference)
+            let packet = Data(wire[offset..<end])
+            if useResponse {
+                try await writeWithResponse(packet, to: tx, peripheral: peripheral)
+            } else {
+                peripheral.writeValue(packet, for: tx, type: .withoutResponse)
+                if end < wire.count { try await Task.sleep(nanoseconds: 12_000_000) }
+            }
             offset = end
-            if offset < wire.count {
-                try await Task.sleep(nanoseconds: 6_000_000)
+        }
+    }
+
+    private func writeWithResponse(_ data: Data, to characteristic: CBCharacteristic, peripheral: CBPeripheral) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            writeGeneration += 1
+            let generation = writeGeneration
+            writeContinuation = continuation
+            peripheral.writeValue(data, for: characteristic, type: .withResponse)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let self, self.writeGeneration == generation, let cont = self.writeContinuation else { return }
+                self.writeContinuation = nil
+                cont.resume(throwing: BLEError.timeout("BLE 写入"))
             }
         }
     }
@@ -696,8 +718,13 @@ extension BLEVehicleClient: CBCentralManagerDelegate, CBPeripheralDelegate {
         servicesGeneration += 1
         characteristicsGeneration += 1
         notifyGeneration += 1
+        writeGeneration += 1
         let reason = error?.localizedDescription ?? "已断开"
         isAuthenticated = false
+        if let cont = writeContinuation {
+            writeContinuation = nil
+            cont.resume(throwing: BLEError.disconnected(reason))
+        }
         if let cont = connectContinuation {
             connectContinuation = nil
             cont.resume(throwing: BLEError.disconnected(reason))
@@ -766,6 +793,17 @@ extension BLEVehicleClient: CBCentralManagerDelegate, CBPeripheralDelegate {
         guard peripheral === self.peripheral, let cont = notifyContinuation else { return }
         notifyGeneration += 1
         notifyContinuation = nil
+        if let error {
+            cont.resume(throwing: error)
+        } else {
+            cont.resume()
+        }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard peripheral === self.peripheral, let cont = writeContinuation else { return }
+        writeGeneration += 1
+        writeContinuation = nil
         if let error {
             cont.resume(throwing: error)
         } else {

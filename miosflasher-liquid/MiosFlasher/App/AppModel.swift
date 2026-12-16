@@ -222,7 +222,7 @@ final class AppModel: ObservableObject {
         guard phase == .awaitingPair, let identity = ble.identity else { return }
         let name = connectedName
         phase = .busy("临时配对中")
-        statusText = "等待车把按键确认（最多 65 秒）…"
+        statusText = "等待车把按键确认（最多 60 秒）…"
         appendLog("开始临时配对：\(name)，请在车把上按确认键", .info)
 
         Task {
