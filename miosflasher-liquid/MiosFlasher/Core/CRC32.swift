@@ -33,6 +33,6 @@ enum Digest {
     }
 
     static func sha256Hex(_ bytes: [UInt8]) -> String {
-        Insecure.SHA256.hash(data: Data(bytes)).map { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: Data(bytes)).map { String(format: "%02x", $0) }.joined()
     }
 }

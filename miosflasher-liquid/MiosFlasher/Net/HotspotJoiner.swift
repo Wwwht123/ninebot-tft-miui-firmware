@@ -40,7 +40,7 @@ enum HotspotJoiner {
                         continuation.resume(throwing: JoinError.denied(error.localizedDescription))
                     case .invalid, .invalidSSID, .invalidWPAPassphrase, .invalidWEPPassphrase:
                         continuation.resume(throwing: JoinError.unknown("配置参数无效（SSID 或密码不合法）"))
-                    case .internalError, .unknown, .systemConfiguration:
+                    case .internal, .unknown, .systemConfiguration:
                         continuation.resume(throwing: JoinError.entitlementMissing)
                     default:
                         continuation.resume(throwing: JoinError.unknown(error.localizedDescription))
