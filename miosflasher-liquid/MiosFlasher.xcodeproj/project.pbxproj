@@ -22,6 +22,7 @@
 		1A5DD720AF09C18F8A784187 /* HotspotJoiner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F837746F5948192E9198EC2F /* HotspotJoiner.swift */; };
 		E615C71E2342656529E5DEEE /* TCPSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34587208549194072330FEF7 /* TCPSocket.swift */; };
 		5622CBA7E9155F579DE5092B /* ThemeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 250C03F821D6BD73133CAF1E /* ThemeClient.swift */; };
+		51117D39670C9DDC42A43DA5 /* UDPSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8F974FC1FEEF5C3CBA416C /* UDPSocket.swift */; };
 		DE3AE00E4AD4B8AE6A654DDB /* WiFiOTAFlashClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6634AB09A9583564751F7596 /* WiFiOTAFlashClient.swift */; };
 		997CC7502DA478847AC92790 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4227486690E6BC450946FE73 /* Components.swift */; };
 		D4AF3891CEAA52BA41D9D78D /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34991BD37B752BED52CD5043 /* ContentView.swift */; };
@@ -49,6 +50,7 @@
 		F837746F5948192E9198EC2F /* HotspotJoiner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotspotJoiner.swift; sourceTree = "<group>"; };
 		34587208549194072330FEF7 /* TCPSocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TCPSocket.swift; sourceTree = "<group>"; };
 		250C03F821D6BD73133CAF1E /* ThemeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeClient.swift; sourceTree = "<group>"; };
+		DA8F974FC1FEEF5C3CBA416C /* UDPSocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UDPSocket.swift; sourceTree = "<group>"; };
 		6634AB09A9583564751F7596 /* WiFiOTAFlashClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiFiOTAFlashClient.swift; sourceTree = "<group>"; };
 		4227486690E6BC450946FE73 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		34991BD37B752BED52CD5043 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -135,6 +137,7 @@
 				F837746F5948192E9198EC2F /* HotspotJoiner.swift */,
 				34587208549194072330FEF7 /* TCPSocket.swift */,
 				250C03F821D6BD73133CAF1E /* ThemeClient.swift */,
+				DA8F974FC1FEEF5C3CBA416C /* UDPSocket.swift */,
 				6634AB09A9583564751F7596 /* WiFiOTAFlashClient.swift */,
 			);
 			path = Net;
@@ -255,6 +258,7 @@
 				1A5DD720AF09C18F8A784187 /* HotspotJoiner.swift in Sources */,
 				E615C71E2342656529E5DEEE /* TCPSocket.swift in Sources */,
 				5622CBA7E9155F579DE5092B /* ThemeClient.swift in Sources */,
+				51117D39670C9DDC42A43DA5 /* UDPSocket.swift in Sources */,
 				DE3AE00E4AD4B8AE6A654DDB /* WiFiOTAFlashClient.swift in Sources */,
 				997CC7502DA478847AC92790 /* Components.swift in Sources */,
 				D4AF3891CEAA52BA41D9D78D /* ContentView.swift in Sources */,

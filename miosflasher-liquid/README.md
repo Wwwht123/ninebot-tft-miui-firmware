@@ -8,10 +8,10 @@
 >
 > 连接修复：蓝牙连接、发现服务、特征值和开启通知的超时计时器按连接代次隔离，旧连接超时不会误中断新连接；忽略非当前外设的迟到回调。BLE 写入优先使用带 GATT 应答模式并逐包等待，临时配对三帧认证的间隔严格对齐 Android（第三帧后同样等待 510ms 再发配对请求）。
 >
-> 主题协议修复：上传遇到 TCP 长传中断会自动重连、重新 HELLO 并从车机最后确认的偏移续传（最多 24 次会话重连 + 2 次整包重启）；提交响应异常时重连核对目录；主题目录、切换、删除、上传完成后均使用独立新连接刷新；切换/删除携带目录 seq 与槽位 CRC 校验；TCP 开启 TCP_NODELAY，错误日志附带异常包头原始字节。
+> 主题协议修复：对齐安卓 v7.0 的 MTH1 传输顺序，优先走 UDP 16869、无响应再回退 TCP 16869，重连时自动切换优先传输；上传中断会自动重连、重新 HELLO 并从车机最后确认的偏移续传，支持 status=1 会话失步重新 BEGIN 对齐、status=5 分片重试（最多 24 次会话重连 + 2 次整包重启）；提交响应异常时用全新会话核对目录；主题目录、切换、删除、上传完成后均使用独立新连接刷新；切换/删除携带目录 seq 与槽位 CRC 校验；错误日志附带异常包头原始字节。
 
 把 Android 版 `miosflasher v7.0`（`com.mios.flasher`，九号 TFT 仪表刷机工具）移植成原生 iOS 工程。
-纯本地运行：BLE 直连车辆 + 加入车机热点走 TCP，不经过任何服务器。
+纯本地运行：BLE 直连车辆 + 加入车机热点走本地网络（刷机 TCP 16868，主题优先 UDP 16869 / 回退 TCP 16869），不经过任何服务器。
 
 > 刷机有风险。仪表刷坏需要 BES2003 线刷救砖，请确认自己承担得起再动手。
 
@@ -38,9 +38,10 @@ MiosFlasher-iOS/
     │   ├── VehicleModelCatalog.swift
     │   └── PairingKeychain.swift   # 配对密钥存 Keychain
     ├── Net/
-    │   ├── TCPSocket.swift         # 阻塞式 socket + 帧流解析
+    │   ├── TCPSocket.swift         # 阻塞式 TCP socket + 帧流解析
+    │   ├── UDPSocket.swift         # 阻塞式 UDP 数据报 socket（主题 16869）
     │   ├── WiFiOTAFlashClient.swift# TCP 16868：BEGIN/WRITE/CRC/RESET
-    │   ├── ThemeClient.swift       # MTH1 协议：16869
+    │   ├── ThemeClient.swift       # MTH1 协议：16869（优先 UDP，回退 TCP）
     │   └── HotspotJoiner.swift     # NEHotspotConfiguration + 可达性探测
     ├── UI/                         # SwiftUI 液态玻璃界面（Material、柔和高光与圆角浮层）
     ├── Resources/                  # 三个内置包（从 APK assets 原样取出）
@@ -91,7 +92,7 @@ MiosFlasher-iOS/
 | BLE 分包 | 请求 MTU 517，按 mtu-3 切 | 用 `maximumWriteValueLength` 自动协商（通常 182），写入逻辑相同 |
 | 配对密钥存储 | Keystore AES-GCM 包裹后落盘 | 直接放 Keychain，`ThisDeviceOnly`（Secure Enclave 保护） |
 | 后台传输 | 前台 Service | 不允许，**刷写过程中不要切后台/锁屏**，否则连接会断 |
-| 主题 UDP 16869 | TCP 失败会回落 UDP | 只实现 TCP（UDP 广播在 iOS 上需要额外本地网络权限，收益低） |
+| 主题 16869 传输 | 默认先 UDP，探测失败回退 TCP；重连时优先切换另一种传输 | 对齐安卓：优先 UDP（原始 MTH1 报文），失败回退 TCP（4 字节长度前缀）；重连时自动切换优先传输 |
 | 界面 | 原生 View 拼装 | SwiftUI，配色/文案沿用安卓 |
 
 默认构建**不带** Hotspot Configuration entitlement（`MiosFlasher/MiosFlasher.entitlements` 里两行 key 被注释掉了），
@@ -122,8 +123,8 @@ Encryption2：
 4. `cmd 9` CRC：`[int32 累加和取反]` → 应答 `index` 必须为 0，车机开始写 Flash（最长等 35 秒）；
 5. `cmd 10` RESET：`[0]`，等 600ms 后由仪表继续写入四个分区并自动重启。
 
-**主题 MTH1**（TCP 16869）：24 字节头 `magic | ver | op | slot | pad | reqId | offset | length | crc32`，前面加 4 字节小端长度前缀；
-上传 = `BEGIN(20 字节 slug，slot=是否立即激活，整包 CRC32)` → `DATA(384 字节/片)` → `COMMIT(整包 CRC32)`；目录序号取响应头 `crc32` 字段，失败且尚未提交时发送 `ABORT`。
+**主题 MTH1**（16869，优先 UDP，回退 TCP）：24 字节头 `magic | ver | op | slot | pad | reqId | offset | length | crc32`；UDP 直接发送 MTH1 报文，TCP 前加 4 字节小端长度前缀；
+上传 = `HELLO`（建会话时探测缓存）→ `BEGIN(20 字节 slug，slot=是否立即激活，整包 CRC32)` → `DATA(384 字节/片)` → `COMMIT(整包 CRC32)`；目录序号取响应头 `crc32` 字段；失败且尚未提交时发送 `ABORT`；长传断链后重连并核对返回的 offset 续传。
 
 ## 六、内置资源
 
@@ -155,7 +156,6 @@ Stock 回滚包来自原 APK `assets/`；当前 mios-tft 与 EVA 主题为本维
 
 ## 九、后续可以补的
 
-- UDP 16869 回退（主题）；
 - 用 `Network.framework` 重写传输层，支持后台续传；
 - 仪表 `0x23` 版本匹配表扩展（当前硬编码 2.5.15）；
 - XCTest：把 `SwiftCheck` 里那几组向量固化成单测（`Encryption2Tests`、`FirmwareValidationTests`）。
