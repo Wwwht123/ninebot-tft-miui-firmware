@@ -1,0 +1,392 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1C1CF293704F9DC84035A54A /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E5A87AC8617ABB725BBC01F /* AppModel.swift */; };
+		7B745A2D05FB9E4D1E6C2CCA /* MiosFlasherApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 800AF5458EFFA414F54A9174 /* MiosFlasherApp.swift */; };
+		1D0B5EB529DB71E17C735913 /* BLEVehicleClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FB04B12486222A78D8CEBD6 /* BLEVehicleClient.swift */; };
+		0DCBC5AFDE1755CAF7B2F587 /* Bytes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F66BB10B50EBB3A699A912E /* Bytes.swift */; };
+		1D7C12A2D1836657E6D5D46E /* CRC32.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A80DC60D34FE65BD24E1516 /* CRC32.swift */; };
+		4F0D4D0AE97D1E82379EBF46 /* FirmwarePackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0927A1F2776B464ED2E4D1B7 /* FirmwarePackage.swift */; };
+		0CF02425B89A84BAC50668C3 /* FrameCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = F298B1162F32B55EBB89CD4A /* FrameCodec.swift */; };
+		EB606753B55BB543AC633D7A /* NinebotCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E41868F6A04FA6BFF9314CA /* NinebotCrypto.swift */; };
+		64A53D1B5E86590CBC325904 /* PairingKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4210C1DAFB7C14C3C33FBAB9 /* PairingKeychain.swift */; };
+		37A746591B5D5AFBE72E3C5A /* ThemePackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A43EF1BD298A783C7B28EE5 /* ThemePackage.swift */; };
+		EA5C0ED9FBB4B530C53D43B3 /* VehicleModelCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3481F88F3E951A9E6146D36F /* VehicleModelCatalog.swift */; };
+		26ABE1D907EEB24A0F3D6582 /* ZipReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97558266138121EED7D8FF2C /* ZipReader.swift */; };
+		1A5DD720AF09C18F8A784187 /* HotspotJoiner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F837746F5948192E9198EC2F /* HotspotJoiner.swift */; };
+		E615C71E2342656529E5DEEE /* TCPSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34587208549194072330FEF7 /* TCPSocket.swift */; };
+		5622CBA7E9155F579DE5092B /* ThemeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 250C03F821D6BD73133CAF1E /* ThemeClient.swift */; };
+		DE3AE00E4AD4B8AE6A654DDB /* WiFiOTAFlashClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6634AB09A9583564751F7596 /* WiFiOTAFlashClient.swift */; };
+		997CC7502DA478847AC92790 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4227486690E6BC450946FE73 /* Components.swift */; };
+		D4AF3891CEAA52BA41D9D78D /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34991BD37B752BED52CD5043 /* ContentView.swift */; };
+		47E8138FB75DB726ED07178A /* Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3B9A26A31546F0D4F5E0D0A /* Palette.swift */; };
+		B4711D1B31EC115C02F32DCF /* mios-tft_v1.3.0.bin in Resources */ = {isa = PBXBuildFile; fileRef = 127C9223BBEAC8A768406540 /* mios-tft_v1.3.0.bin */; };
+		CDCF5AC6931ED0C0D1FB7782 /* Stock_TFT_2.5.15_FullAB_Rollback.bin in Resources */ = {isa = PBXBuildFile; fileRef = 84A8A1122C51AD6DC27A0BF1 /* Stock_TFT_2.5.15_FullAB_Rollback.bin */; };
+		D3FDC8C634C133CC582152BD /* eva_system01.ntm in Resources */ = {isa = PBXBuildFile; fileRef = 5531EAFF505D05E6B3258CDF /* eva_system01.ntm */; };
+		D0DF461FE20F63D6F0FE73F0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 250F134C62D4DE9805C96B15 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		74D9C030ADA1BF5E6FC4C1C8 /* MiosFlasher.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MiosFlasher.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5E5A87AC8617ABB725BBC01F /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		800AF5458EFFA414F54A9174 /* MiosFlasherApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiosFlasherApp.swift; sourceTree = "<group>"; };
+		9FB04B12486222A78D8CEBD6 /* BLEVehicleClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEVehicleClient.swift; sourceTree = "<group>"; };
+		8F66BB10B50EBB3A699A912E /* Bytes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bytes.swift; sourceTree = "<group>"; };
+		9A80DC60D34FE65BD24E1516 /* CRC32.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CRC32.swift; sourceTree = "<group>"; };
+		0927A1F2776B464ED2E4D1B7 /* FirmwarePackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirmwarePackage.swift; sourceTree = "<group>"; };
+		F298B1162F32B55EBB89CD4A /* FrameCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameCodec.swift; sourceTree = "<group>"; };
+		7E41868F6A04FA6BFF9314CA /* NinebotCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NinebotCrypto.swift; sourceTree = "<group>"; };
+		4210C1DAFB7C14C3C33FBAB9 /* PairingKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingKeychain.swift; sourceTree = "<group>"; };
+		1A43EF1BD298A783C7B28EE5 /* ThemePackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemePackage.swift; sourceTree = "<group>"; };
+		3481F88F3E951A9E6146D36F /* VehicleModelCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleModelCatalog.swift; sourceTree = "<group>"; };
+		97558266138121EED7D8FF2C /* ZipReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZipReader.swift; sourceTree = "<group>"; };
+		F837746F5948192E9198EC2F /* HotspotJoiner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotspotJoiner.swift; sourceTree = "<group>"; };
+		34587208549194072330FEF7 /* TCPSocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TCPSocket.swift; sourceTree = "<group>"; };
+		250C03F821D6BD73133CAF1E /* ThemeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeClient.swift; sourceTree = "<group>"; };
+		6634AB09A9583564751F7596 /* WiFiOTAFlashClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiFiOTAFlashClient.swift; sourceTree = "<group>"; };
+		4227486690E6BC450946FE73 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		34991BD37B752BED52CD5043 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		C3B9A26A31546F0D4F5E0D0A /* Palette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Palette.swift; sourceTree = "<group>"; };
+		127C9223BBEAC8A768406540 /* mios-tft_v1.3.0.bin */ = {isa = PBXFileReference; lastKnownFileType = file; path = mios-tft_v1.3.0.bin; sourceTree = "<group>"; };
+		84A8A1122C51AD6DC27A0BF1 /* Stock_TFT_2.5.15_FullAB_Rollback.bin */ = {isa = PBXFileReference; lastKnownFileType = file; path = Stock_TFT_2.5.15_FullAB_Rollback.bin; sourceTree = "<group>"; };
+		5531EAFF505D05E6B3258CDF /* eva_system01.ntm */ = {isa = PBXFileReference; lastKnownFileType = file; path = eva_system01.ntm; sourceTree = "<group>"; };
+		250F134C62D4DE9805C96B15 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		17685F76386C76CB82EED733 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		ACF4962ED333B9FA2F12719B /* MiosFlasher.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MiosFlasher.entitlements; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		B365BE9502C3128F5D540532 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		E2258AA71B17E0A3529C6C95 = {
+			isa = PBXGroup;
+			children = (
+				54003625EA09D226A8AF4950 /* MiosFlasher */,
+				90AAC0792082F5BA49BDABBD /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		54003625EA09D226A8AF4950 /* MiosFlasher */ = {
+			isa = PBXGroup;
+			children = (
+				9532D208D5559B216C842EC7 /* App */,
+				49D745DC6D6B38FEA7701EEA /* BLE */,
+				29E671EE8E85140200A3AE6C /* Core */,
+				F12D4C818D631286695135A9 /* Net */,
+				1186F865A2CCD5D6C6B400E8 /* UI */,
+				250F134C62D4DE9805C96B15 /* Assets.xcassets */,
+				7FEB43EDA449E96DA6924E44 /* Resources */,
+				17685F76386C76CB82EED733 /* Info.plist */,
+				ACF4962ED333B9FA2F12719B /* MiosFlasher.entitlements */,
+			);
+			path = MiosFlasher;
+			sourceTree = "<group>";
+		};
+		9532D208D5559B216C842EC7 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				5E5A87AC8617ABB725BBC01F /* AppModel.swift */,
+				800AF5458EFFA414F54A9174 /* MiosFlasherApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		49D745DC6D6B38FEA7701EEA /* BLE */ = {
+			isa = PBXGroup;
+			children = (
+				9FB04B12486222A78D8CEBD6 /* BLEVehicleClient.swift */,
+			);
+			path = BLE;
+			sourceTree = "<group>";
+		};
+		29E671EE8E85140200A3AE6C /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				8F66BB10B50EBB3A699A912E /* Bytes.swift */,
+				9A80DC60D34FE65BD24E1516 /* CRC32.swift */,
+				0927A1F2776B464ED2E4D1B7 /* FirmwarePackage.swift */,
+				F298B1162F32B55EBB89CD4A /* FrameCodec.swift */,
+				7E41868F6A04FA6BFF9314CA /* NinebotCrypto.swift */,
+				4210C1DAFB7C14C3C33FBAB9 /* PairingKeychain.swift */,
+				1A43EF1BD298A783C7B28EE5 /* ThemePackage.swift */,
+				3481F88F3E951A9E6146D36F /* VehicleModelCatalog.swift */,
+				97558266138121EED7D8FF2C /* ZipReader.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		F12D4C818D631286695135A9 /* Net */ = {
+			isa = PBXGroup;
+			children = (
+				F837746F5948192E9198EC2F /* HotspotJoiner.swift */,
+				34587208549194072330FEF7 /* TCPSocket.swift */,
+				250C03F821D6BD73133CAF1E /* ThemeClient.swift */,
+				6634AB09A9583564751F7596 /* WiFiOTAFlashClient.swift */,
+			);
+			path = Net;
+			sourceTree = "<group>";
+		};
+		1186F865A2CCD5D6C6B400E8 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				4227486690E6BC450946FE73 /* Components.swift */,
+				34991BD37B752BED52CD5043 /* ContentView.swift */,
+				C3B9A26A31546F0D4F5E0D0A /* Palette.swift */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+		7FEB43EDA449E96DA6924E44 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				127C9223BBEAC8A768406540 /* mios-tft_v1.3.0.bin */,
+				84A8A1122C51AD6DC27A0BF1 /* Stock_TFT_2.5.15_FullAB_Rollback.bin */,
+				5531EAFF505D05E6B3258CDF /* eva_system01.ntm */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		90AAC0792082F5BA49BDABBD /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				74D9C030ADA1BF5E6FC4C1C8 /* MiosFlasher.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		96B5B419B48FCE6668809DAD /* MiosFlasher */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4B6A72F3910C6630A105EC79 /* Build configuration list for PBXNativeTarget "MiosFlasher" */;
+			buildPhases = (
+				E9AC67C993D2511BDAD48561 /* Sources */,
+				B365BE9502C3128F5D540532 /* Frameworks */,
+				483A0E0C9C74F0CBD6A612E6 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MiosFlasher;
+			productName = MiosFlasher;
+			productReference = 74D9C030ADA1BF5E6FC4C1C8 /* MiosFlasher.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		98F54143AB4E86B28C3AFEE0 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					96B5B419B48FCE6668809DAD = {
+						CreatedOnToolsVersion = 15.0;
+					};
+				};
+			};
+			buildConfigurationList = E2B6DC45986E8AEE422DD0E5 /* Build configuration list for PBXProject "MiosFlasher" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"zh-Hans",
+				Base,
+			);
+			mainGroup = E2258AA71B17E0A3529C6C95;
+			productRefGroup = 90AAC0792082F5BA49BDABBD /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				96B5B419B48FCE6668809DAD /* MiosFlasher */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		483A0E0C9C74F0CBD6A612E6 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D0DF461FE20F63D6F0FE73F0 /* Assets.xcassets in Resources */,
+				B4711D1B31EC115C02F32DCF /* mios-tft_v1.3.0.bin in Resources */,
+				CDCF5AC6931ED0C0D1FB7782 /* Stock_TFT_2.5.15_FullAB_Rollback.bin in Resources */,
+				D3FDC8C634C133CC582152BD /* eva_system01.ntm in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		E9AC67C993D2511BDAD48561 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1C1CF293704F9DC84035A54A /* AppModel.swift in Sources */,
+				7B745A2D05FB9E4D1E6C2CCA /* MiosFlasherApp.swift in Sources */,
+				1D0B5EB529DB71E17C735913 /* BLEVehicleClient.swift in Sources */,
+				0DCBC5AFDE1755CAF7B2F587 /* Bytes.swift in Sources */,
+				1D7C12A2D1836657E6D5D46E /* CRC32.swift in Sources */,
+				4F0D4D0AE97D1E82379EBF46 /* FirmwarePackage.swift in Sources */,
+				0CF02425B89A84BAC50668C3 /* FrameCodec.swift in Sources */,
+				EB606753B55BB543AC633D7A /* NinebotCrypto.swift in Sources */,
+				64A53D1B5E86590CBC325904 /* PairingKeychain.swift in Sources */,
+				37A746591B5D5AFBE72E3C5A /* ThemePackage.swift in Sources */,
+				EA5C0ED9FBB4B530C53D43B3 /* VehicleModelCatalog.swift in Sources */,
+				26ABE1D907EEB24A0F3D6582 /* ZipReader.swift in Sources */,
+				1A5DD720AF09C18F8A784187 /* HotspotJoiner.swift in Sources */,
+				E615C71E2342656529E5DEEE /* TCPSocket.swift in Sources */,
+				5622CBA7E9155F579DE5092B /* ThemeClient.swift in Sources */,
+				DE3AE00E4AD4B8AE6A654DDB /* WiFiOTAFlashClient.swift in Sources */,
+				997CC7502DA478847AC92790 /* Components.swift in Sources */,
+				D4AF3891CEAA52BA41D9D78D /* ContentView.swift in Sources */,
+				47E8138FB75DB726ED07178A /* Palette.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		D0A8C1563F711067A735BF04 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = "16.0";
+				MTL_ENABLE_DEBUG_INFO = "INCLUDE_SOURCE";
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = "iphoneos";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG";
+				SWIFT_OPTIMIZATION_LEVEL = -Onone;
+				SWIFT_STRICT_CONCURRENCY = "minimal";
+				SWIFT_VERSION = "5.0";
+			};
+			name = Debug;
+		};
+		7C46D1CEB52230D64054BD2B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = "16.0";
+				MTL_ENABLE_DEBUG_INFO = NO;
+				ONLY_ACTIVE_ARCH = NO;
+				SDKROOT = "iphoneos";
+				SWIFT_COMPILATION_MODE = "wholemodule";
+				SWIFT_OPTIMIZATION_LEVEL = -O;
+				SWIFT_STRICT_CONCURRENCY = "minimal";
+				SWIFT_VERSION = "5.0";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		B601AF321E07947AE3FBA1D2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "AccentColor";
+				CODE_SIGN_STYLE = "Automatic";
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "MiosFlasher/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = "7.0";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.miosflasher.ios";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		67BE6271DB9623FA97B46814 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "AccentColor";
+				CODE_SIGN_STYLE = "Automatic";
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "MiosFlasher/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = "7.0";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.miosflasher.ios";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		E2B6DC45986E8AEE422DD0E5 /* Build configuration list for PBXProject "MiosFlasher" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D0A8C1563F711067A735BF04 /* Debug */,
+				7C46D1CEB52230D64054BD2B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4B6A72F3910C6630A105EC79 /* Build configuration list for PBXNativeTarget "MiosFlasher" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B601AF321E07947AE3FBA1D2 /* Debug */,
+				67BE6271DB9623FA97B46814 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+}

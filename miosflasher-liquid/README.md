@@ -1,0 +1,153 @@
+# miosflasher for iOS
+
+> 当前维护版：内置 `mios-tft v1.3.0` 与新版 EVA 战术蜂窝主题，SwiftUI 界面改为兼容 iOS 16 的液态玻璃材质；连接、认证与传输逻辑未改。
+
+把 Android 版 `miosflasher v7.0`（`com.mios.flasher`，九号 TFT 仪表刷机工具）移植成原生 iOS 工程。
+纯本地运行：BLE 直连车辆 + 加入车机热点走 TCP，不经过任何服务器。
+
+> 刷机有风险。仪表刷坏需要 BES2003 线刷救砖，请确认自己承担得起再动手。
+
+## 一、目录结构
+
+```
+MiosFlasher-iOS/
+├── MiosFlasher.xcodeproj/          # 可直接打开的 Xcode 工程（含共享 Scheme）
+├── project.yml                     # XcodeGen 备选（可选）
+├── Scripts/make_project.py         # 纯 Python 重新生成 pbxproj，不依赖 Xcode
+└── MiosFlasher/
+    ├── App/
+    │   ├── MiosFlasherApp.swift    # @main
+    │   └── AppModel.swift          # 状态机：连接→认证→取 IP→刷写→主题
+    ├── BLE/BLEVehicleClient.swift  # CoreBluetooth：握手/配对/认证/寄存器读写
+    ├── Core/
+    │   ├── Bytes.swift             # 字节/小端读写
+    │   ├── FrameCodec.swift        # Ninebot 明文帧、TCP 帧、校验和
+    │   ├── NinebotCrypto.swift     # Encryption2（AES-ECB + SHA1 派生）
+    │   ├── CRC32.swift             # zlib CRC32 / MD5 / SHA256
+    │   ├── ZipReader.swift         # D2X5 包内 ZIP（stored + deflate）
+    │   ├── FirmwarePackage.swift   # D2X5 四分区 + MD5 + BES/A7/ROMFS 校验
+    │   ├── ThemePackage.swift      # NTM1 主题包校验
+    │   ├── VehicleModelCatalog.swift
+    │   └── PairingKeychain.swift   # 配对密钥存 Keychain
+    ├── Net/
+    │   ├── TCPSocket.swift         # 阻塞式 socket + 帧流解析
+    │   ├── WiFiOTAFlashClient.swift# TCP 16868：BEGIN/WRITE/CRC/RESET
+    │   ├── ThemeClient.swift       # MTH1 协议：16869
+    │   └── HotspotJoiner.swift     # NEHotspotConfiguration + 可达性探测
+    ├── UI/                         # SwiftUI 液态玻璃界面（Material、柔和高光与圆角浮层）
+    ├── Resources/                  # 三个内置包（从 APK assets 原样取出）
+    ├── Info.plist
+    └── MiosFlasher.entitlements
+```
+
+## 二、编译与安装
+
+**必须有一台 Mac**（macOS 13+，Xcode 15+），iOS 端没有绕过签名的办法。
+
+1. 双击打开 `MiosFlasher.xcodeproj`。
+2. 选中 target → **Signing & Capabilities** → Team 选自己的 Apple ID。
+   - 免费个人账号即可，**Bundle Identifier 要先改成全局唯一**（如 `com.你的名字.miosflasher`）。
+3. iPhone 用数据线连上，选中设备，`⌘R`。
+4. 首次运行后到 iPhone「设置 → 通用 → VPN与设备管理」信任开发者证书。
+
+免费账号限制：签名 7 天过期（重连一次 Xcode 重签即可）、最多 3 个 App、**没有 Hotspot Configuration 权限**（见第四节）。
+想长期使用可花 688 元/年买开发者账号，或用 AltStore / Sideloadly 做自动续签。
+
+### 没有 Mac 的三条路
+
+| 方式 | 说明 |
+| --- | --- |
+| 云 Mac 租赁 | MacinCloud / Scaleway Apple silicon，按小时计费，远程桌面里装 Xcode 编译 |
+| GitHub Actions | `macos-14` runner 可以 `xcodebuild` 出未签名 `.ipa`，再用 Sideloadly 在 Windows 上签名安装 |
+| 借一台 Mac | 只用来编译一次也行，装好后 7 天内可用 |
+
+`project.yml` 是给 XcodeGen 用的备选方案（`brew install xcodegen && xcodegen generate`）；
+不想装 XcodeGen 也可以用 `python3 Scripts/make_project.py` 重新生成工程文件（加了新 Swift 文件之后跑一次）。
+
+## 三、使用流程（与 Android 版一致）
+
+1. **扫描车辆 → 连接**：自动做 BLE 握手，读出 SN 与车型。
+2. **临时配对**：按提示按车把上的确认键（65 秒超时），成功后 16 字节密钥存进 Keychain，下次自动登录。
+3. **取 Wi-Fi 信息**：认证通过后自动读 TFT 寄存器 `0x23/0xE3,0xEB,0xEF,0xF3`，得到 SSID / 密码 / IP / 端口。
+4. **加入热点**：点「加入热点」（有权限时自动）或手动到「设置 → 无线局域网」连接。
+5. **探测车机**：确认 `IP:16868` 可达，同时自动拉取主题目录。
+6. **刷写**：选 `mios-tft v1.3.0` 或 `Stock 2.5.15 回滚`，也可从文件 App 导入自定义包。
+7. **主题**：8 个槽位，可显示/删除/上传（内置 EVA 战术蜂窝）。
+
+## 四、iOS 与 Android 的差异（重点）
+
+| 能力 | Android 版 | iOS 版 |
+| --- | --- | --- |
+| 车机 Wi-Fi 直连 | Wi-Fi Direct（P2P） | **iOS 无 P2P API**，改为加入车机热点（SoftAP 客户端），入口不同、传输层相同 |
+| 自动加入热点 | 无需授权 | `NEHotspotConfiguration` 需要 **Hotspot Configuration entitlement**，免费签名拿不到 → 手动连热点，App 里会显示 SSID/密码 |
+| BLE 分包 | 请求 MTU 517，按 mtu-3 切 | 用 `maximumWriteValueLength` 自动协商（通常 182），写入逻辑相同 |
+| 配对密钥存储 | Keystore AES-GCM 包裹后落盘 | 直接放 Keychain，`ThisDeviceOnly`（Secure Enclave 保护） |
+| 后台传输 | 前台 Service | 不允许，**刷写过程中不要切后台/锁屏**，否则连接会断 |
+| 主题 UDP 16869 | TCP 失败会回落 UDP | 只实现 TCP（UDP 广播在 iOS 上需要额外本地网络权限，收益低） |
+| 界面 | 原生 View 拼装 | SwiftUI，配色/文案沿用安卓 |
+
+默认构建**不带** Hotspot Configuration entitlement（`MiosFlasher/MiosFlasher.entitlements` 里两行 key 被注释掉了），
+这样免费账号也能正常签名。如果你已经在 Apple Developer 后台给 App ID 勾上 Hotspot Configuration，
+把这两行从注释里放出来，就没必要手动连热点了。
+
+## 五、协议要点
+
+**BLE 帧**：`5A A5 | len | src | dst | cmd | index | payload`，`len` 只表示 payload 长度。
+**加密帧**：`3 字节头 | 加密 body | 4 字节 MAC | 2 字节计数器`，整帧长度 = payload + 13。
+
+Encryption2：
+
+- 初始密钥 `sha1(蓝牙名前16字节 + 97CFB802…0A5D)` 取前 16 字节，初始掩码 = `AES-ECB(key, 常量)`；
+- 会话密钥 = `sha1(配对密钥 + auth)` 前 16 字节；
+- 计数器 XOR 的 nonce = `[0,0,counter高,counter低] + auth[0..8]`，块首字节 `1`、末字节为块序号；
+- MAC 用 `89` 打头、末字节为 body 长度的分组，CBC-MAC 结构，最后与 `1/0` 掩码异或取 4 字节。
+
+**D2X5 固件包**：128 字节明文头（`D2X5` + 8 字节魔数 + 头长 128 + fwVer 必须是 `0x0002050F` = 2.5.15）+ 标准 ZIP，
+必须同时含 `nuttx_ota.bin / nuttx_ap.bin / nuttx_a7.bin / nuttx_a7_psram_xip.bin` 及各自 `.md5`，
+还要过 BES 尾部魔数 `1D 34 57 BE`、A7 长度头/4KB 对齐、MMU RX 边界、PSRAM 堆不重叠、`-rom1fs-` 校验和为 0。
+
+**OTA 时序**（TCP 16868，`cmd` 为协议号）：
+
+1. `cmd 7` BEGIN：`[int32 总长][16B MD5]` → 应答 `cmd 8`，`payload[0]=status`，`payload[1..2]=每 N 包回一次 ACK`；
+2. `cmd 9` DATA：128 字节/包，`index = 包号 % N`，按 N 或最后一包等 ACK；
+3. ACK `cmd 10`：`payload[0]=5` 表示乱序，`payload[2..5]=已确认包号`，从下一包重传（最多 10 次）；
+4. `cmd 7` CRC：`[int32 累加和取反]` → 应答 status 必须为 0，车机开始写 Flash（最长等 35 秒）；
+5. `cmd 11` RESET：`[0]`，等 600ms 仪表重启。
+
+**主题 MTH1**（TCP 16869）：24 字节头 `magic | ver | op | slot | pad | reqId | offset | length | crc32`，前面加 4 字节小端长度前缀；
+上传 = `BEGIN(20 字节 slug)` → `DATA(384 字节/片)` → `COMMIT`（`reqId` 复用以支持重试），可选 `SELECT` 立即切换。
+
+## 六、内置资源
+
+| 文件 | 大小 | SHA-256 |
+| --- | --- | --- |
+| mios-tft_v1.3.0.bin | 4,157,087 B | `61187cdf92924d143caefe75765c594297f892c66281cc9c59ebff5d23452858` |
+| Stock_TFT_2.5.15_FullAB_Rollback.bin | 3,995,664 B | `5e1ad2ce64c94f03183f2679c8ab5abc6c83dca2040d34332291b1be55db0a6a` |
+| eva_system01.ntm | 377,384 B | `47f6f244526065359ea5bc022e020a531b33f977c7ac74720f11d3dd20080df0` |
+
+Stock 回滚包来自原 APK `assets/`；当前 mios-tft 与 EVA 主题为本维护版替换资源。App 会在操作前运行 D2X5 / NTM1 全量校验。
+
+## 七、已经验证到什么程度
+
+在 Linux 上用 Swift 5.9.2 对本工程的核心代码做了实际编译与运行（CoreBluetooth / SwiftUI / Security 用替身模块，AES/MD5/SHA1/zlib 用 OpenSSL 替代 CommonCrypto/Compression）：
+
+- Encryption2：初始帧与会话帧输出与「按 Java 源码独立写的 Python 参考实现」**逐字节一致**，加解密与 MAC 校验往返通过；
+- `FirmwarePackage.validate` 对上面两个真实 D2X5 包**全部通过**（含解压、四分区 MD5、BES 魔数、A7 头、MMU 边界、ROMFS 校验和），说明偏移量常量是对的；
+- `ThemePackage.validate` 对 EVA 主题通过（slug/title/854×480/两处 CRC）；
+- 帧编解码、TCP 帧拆分/校验和往返通过。
+
+**没有验证**：真机 BLE 联调、真实刷写、Xcode 编译（本环境没有 macOS/Xcode）。首次上车建议先只读版本与热点信息，确认 4 个寄存器读数正常，再刷小体积的 Stock 包试手。
+
+## 八、安全边界
+
+- 只在 `0x23/0x01` 读到 2.5.15 时才提示可以刷写；非 D2X5、非 2.5.15、缺分区、MD5 不符的包一律拒绝；
+- 不提供 BLE 直接写 Flash 的路径（安卓 7.0 也只走 Wi-Fi OTA），避免半包变砖；
+- 密钥只存本机 Keychain，App 不联网、不埋点、不上传任何车辆数据；
+- 刷写过程中保持车辆通电、手机不锁屏。
+
+## 九、后续可以补的
+
+- UDP 16869 回退（主题）；
+- 用 `Network.framework` 重写传输层，支持后台续传；
+- 仪表 `0x23` 版本匹配表扩展（当前硬编码 2.5.15）；
+- XCTest：把 `SwiftCheck` 里那几组向量固化成单测（`Encryption2Tests`、`FirmwareValidationTests`）。

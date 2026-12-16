@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  自动加入车机热点需要 Apple 单独授予的 Hotspot Configuration 权限。
+	  免费个人账号 / 未申请的开发者账号带上这个 key 会导致签名失败，所以默认注释掉。
+
+	  如果你已经拿到该权限（Xcode 里 App ID 勾上了 Hotspot Configuration），
+	  把下面两行从注释里放出来即可启用「加入热点」按钮的自动模式；
+	  即使不启用，App 也会显示 SSID / 密码，手动到系统设置里连接即可正常刷写。
+
+	<key>com.apple.developer.networking.HotspotConfiguration</key>
+	<true/>
+	-->
+</dict>
+</plist>

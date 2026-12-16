@@ -1,0 +1,52 @@
+name: Build MiosFlasher Liquid Glass IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [miosflasher-liquid]
+    paths:
+      - "miosflasher-liquid/**"
+      - ".github/workflows/miosflasher-liquid.yml"
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    defaults:
+      run:
+        working-directory: miosflasher-liquid
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build unsigned app
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project MiosFlasher.xcodeproj \
+            -scheme MiosFlasher \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_ENTITLEMENTS="" \
+            build
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name 'MiosFlasher.app' -type d | head -n 1)"
+          test -n "$APP_PATH"
+          test -f "$APP_PATH/mios-tft_v1.3.0.bin"
+          test -f "$APP_PATH/eva_system01.ntm"
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry MiosFlasher-LiquidGlass-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MiosFlasher-LiquidGlass-unsigned-ipa
+          path: miosflasher-liquid/MiosFlasher-LiquidGlass-unsigned.ipa
+          retention-days: 30
