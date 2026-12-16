@@ -183,7 +183,7 @@ final class MTHClient {
             payload: theme.slugBytes20,
             timeoutMs: 10_000
         )
-        var slot = begin.slot
+        let slot = begin.slot
         guard slot >= 0, slot < 8 else { throw MTHError.noSlot }
 
         var offset = 0
@@ -524,7 +524,7 @@ final class MTHClient {
 
         if connectResult != 0, errno != EINPROGRESS {
             let message = String(cString: strerror(errno))
-            close(fd)
+            Darwin.close(fd)
             throw MTHError.connectFailed(message)
         }
 
@@ -532,7 +532,7 @@ final class MTHClient {
             var pfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
             let pollResult = poll(&pfd, 1, timeoutMs)
             if pollResult <= 0 {
-                close(fd)
+                Darwin.close(fd)
                 throw MTHError.timeout
             }
 
@@ -540,7 +540,7 @@ final class MTHClient {
             var optionLength = socklen_t(MemoryLayout<Int32>.size)
             getsockopt(fd, SOL_SOCKET, SO_ERROR, &socketError, &optionLength)
             if socketError != 0 {
-                close(fd)
+                Darwin.close(fd)
                 throw MTHError.connectFailed(String(cString: strerror(socketError)))
             }
         }
@@ -655,7 +655,7 @@ private final class TCPTransport: MTHTransport {
     }
 
     func close() {
-        close(fd)
+        Darwin.close(fd)
     }
 }
 
@@ -678,7 +678,7 @@ private final class UDPTransport: MTHTransport {
             inet_pton(AF_INET, host, $0)
         }
         guard result == 1 else {
-            close(fd)
+            Darwin.close(fd)
             throw MTHError.invalidHost
         }
 
@@ -692,7 +692,7 @@ private final class UDPTransport: MTHTransport {
         }
         guard connectResult == 0 else {
             let message = String(cString: strerror(errno))
-            close(fd)
+            Darwin.close(fd)
             throw MTHError.connectFailed(message)
         }
     }
@@ -763,6 +763,6 @@ private final class UDPTransport: MTHTransport {
     }
 
     func close() {
-        close(fd)
+        Darwin.close(fd)
     }
 }
