@@ -1,0 +1,42 @@
+name: MiosThemeUploader
+
+options:
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "16.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Manual
+
+targets:
+  MiosThemeUploader:
+    type: application
+    platform: iOS
+    sources:
+      - path: MiosThemeUploader
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.mios-theme-uploader
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+        ENABLE_BITCODE: "NO"
+    info:
+      path: MiosThemeUploader/Info.plist
+      properties:
+        CFBundleDisplayName: 米系主题上传
+        NSLocalNetworkUsageDescription: 需要通过 Wi-Fi 连接九号仪表并访问 16869 主题上传服务。
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
