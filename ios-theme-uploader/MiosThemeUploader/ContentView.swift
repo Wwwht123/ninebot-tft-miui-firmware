@@ -242,31 +242,27 @@ struct ContentView: View {
         }
     }
 
-    @ViewBuilder
-    private func stateBadge(_ state: Int) -> some View {
-        let text: String
-        let color: Color
+    private func badgeInfo(_ state: Int) -> (String, Color) {
         switch state {
         case 1:
-            text = "试跑中"
-            color = .orange
+            return ("试跑中", .orange)
         case 2:
-            text = "已启用"
-            color = .green
+            return ("已启用", .green)
         case 3:
-            text = "已回退"
-            color = .red
+            return ("已回退", .red)
         default:
-            text = "状态 \(state)"
-            color = .secondary
+            return ("状态 \(state)", .secondary)
         }
+    }
 
-        Text(text)
+    private func stateBadge(_ state: Int) -> some View {
+        let info = badgeInfo(state)
+        return Text(info.0)
             .font(.caption2.weight(.bold))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(color.opacity(0.16))
-            .foregroundColor(color)
+            .background(info.1.opacity(0.16))
+            .foregroundColor(info.1)
             .clipShape(Capsule())
     }
 }
