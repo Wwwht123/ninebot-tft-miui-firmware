@@ -183,7 +183,7 @@ final class TCPFrameStream {
     }
 
     private func isOtaResponse(_ frame: TCPFrame.Parsed) -> Bool {
-        // 只关心来自车机（dst=0x3E）的应答帧
-        frame.dst == NinebotCMD.appSource
+        // 只接收 IAP 相关应答，跳过同端口上的无关遥测帧；调用方继续核对具体 cmd。
+        frame.dst == NinebotCMD.appSource && (frame.cmd == 11 || (7...10).contains(frame.cmd))
     }
 }

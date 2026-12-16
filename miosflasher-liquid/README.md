@@ -1,8 +1,8 @@
 # miosflasher for iOS
 
-> 当前维护版：内置 `mios-tft v1.3.0` 与新版 EVA 战术蜂窝主题，SwiftUI 界面改为兼容 iOS 16 的液态玻璃材质；支持一键清除本机保存的全部车辆配对密钥；连接、认证与传输逻辑未改。
+> 当前维护版：内置 `mios-tft v1.3.0` 与新版 EVA 战术蜂窝主题，SwiftUI 界面改为兼容 iOS 16 的液态玻璃材质；支持一键清除本机保存的全部车辆配对密钥。
 >
-> 自查修复：密钥清除仅在稳定状态可用；主题读取、上传、切换与删除串行执行；忙时禁用冲突按钮，避免重复并发操作。
+> 深度自查修复：对齐安卓的 IAP 命令号与 ACK 状态位置、BLE 单字节读取长度、会话计数器、TFT 版本回退寄存器；修复主题 BEGIN/COMMIT CRC 与目录序号、热点状态竞争，并增加刷写和删除二次确认。
 >
 > 配对修复：SN 按安卓实现解析为 14 位 ASCII 字母数字；握手 SN 无效时使用经过格式校验的蓝牙广播 SN，并拒绝发送空 SN 配对请求。
 
@@ -71,7 +71,7 @@ MiosFlasher-iOS/
 ## 三、使用流程（与 Android 版一致）
 
 1. **扫描车辆 → 连接**：自动做 BLE 握手，读出 SN 与车型。
-2. **临时配对**：按提示按车把上的确认键（65 秒超时），成功后 16 字节密钥存进 Keychain，下次自动登录。
+2. **临时配对**：按提示按车把上的确认键（60 秒超时），成功后 16 字节密钥存进 Keychain，下次自动登录。
 3. **取 Wi-Fi 信息**：认证通过后自动读 TFT 寄存器 `0x23/0xE3,0xEB,0xEF,0xF3`，得到 SSID / 密码 / IP / 端口。
 4. **加入热点**：点「加入热点」（有权限时自动）或手动到「设置 → 无线局域网」连接。
 5. **探测车机**：确认 `IP:16868` 可达，同时自动拉取主题目录。
@@ -112,14 +112,14 @@ Encryption2：
 
 **OTA 时序**（TCP 16868，`cmd` 为协议号）：
 
-1. `cmd 7` BEGIN：`[int32 总长][16B MD5]` → 应答 `cmd 8`，`payload[0]=status`，`payload[1..2]=每 N 包回一次 ACK`；
-2. `cmd 9` DATA：128 字节/包，`index = 包号 % N`，按 N 或最后一包等 ACK；
-3. ACK `cmd 10`：`payload[0]=5` 表示乱序，`payload[2..5]=已确认包号`，从下一包重传（最多 10 次）；
-4. `cmd 7` CRC：`[int32 累加和取反]` → 应答 status 必须为 0，车机开始写 Flash（最长等 35 秒）；
-5. `cmd 11` RESET：`[0]`，等 600ms 仪表重启。
+1. `cmd 7` BEGIN：`[int32 总长][16B MD5]` → 统一应答 `cmd 11`，`index=status`，`payload[1..2]=每 N 包回一次 ACK`，可选续传索引在 `payload[3..6]`；
+2. `cmd 8` DATA：128 字节/包，`index = 包号 % N`，按 N 或最后一包等 ACK；
+3. ACK `cmd 11`：`index=5` 表示乱序，`payload[0..3]=已确认包号`，从下一包重传（最多 10 次）；
+4. `cmd 9` CRC：`[int32 累加和取反]` → 应答 `index` 必须为 0，车机开始写 Flash（最长等 35 秒）；
+5. `cmd 10` RESET：`[0]`，等 600ms 后由仪表继续写入四个分区并自动重启。
 
 **主题 MTH1**（TCP 16869）：24 字节头 `magic | ver | op | slot | pad | reqId | offset | length | crc32`，前面加 4 字节小端长度前缀；
-上传 = `BEGIN(20 字节 slug)` → `DATA(384 字节/片)` → `COMMIT`（`reqId` 复用以支持重试），可选 `SELECT` 立即切换。
+上传 = `BEGIN(20 字节 slug，slot=是否立即激活，整包 CRC32)` → `DATA(384 字节/片)` → `COMMIT(整包 CRC32)`；目录序号取响应头 `crc32` 字段，失败且尚未提交时发送 `ABORT`。
 
 ## 六、内置资源
 
@@ -140,7 +140,7 @@ Stock 回滚包来自原 APK `assets/`；当前 mios-tft 与 EVA 主题为本维
 - `ThemePackage.validate` 对 EVA 主题通过（slug/title/854×480/两处 CRC）；
 - 帧编解码、TCP 帧拆分/校验和往返通过。
 
-**没有验证**：真机 BLE 联调、真实刷写、Xcode 编译（本环境没有 macOS/Xcode）。首次上车建议先只读版本与热点信息，确认 4 个寄存器读数正常，再刷小体积的 Stock 包试手。
+**验证边界**：macOS GitHub Actions 可完成 Xcode 编译并生成 arm64 未签名 IPA；真车 BLE、热点和刷写仍必须实车验收。首次上车先只做连接、版本与热点信息读取，确认 SN、TFT/DIS 版本和 4 个 Wi-Fi 寄存器正常，再决定是否刷写。
 
 ## 八、安全边界
 

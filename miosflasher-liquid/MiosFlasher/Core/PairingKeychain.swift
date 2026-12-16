@@ -7,8 +7,9 @@ import Security
 struct PairingKeychain {
     static let service = "com.miosflasher.ios.pairing"
 
-    static func save(_ key: [UInt8], for identifier: UUID) {
-        guard key.count == 16 else { return }
+    @discardableResult
+    static func save(_ key: [UInt8], for identifier: UUID) -> Bool {
+        guard key.count == 16 else { return false }
         let account = identifier.uuidString
         let data = Data(key)
         let query: [String: Any] = [
@@ -21,11 +22,13 @@ struct PairingKeychain {
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         ]
         let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecSuccess { return true }
         if status == errSecItemNotFound {
             var insert = query
             insert.merge(attributes) { current, _ in current }
-            SecItemAdd(insert as CFDictionary, nil)
+            return SecItemAdd(insert as CFDictionary, nil) == errSecSuccess
         }
+        return false
     }
 
     static func load(for identifier: UUID) -> [UInt8]? {

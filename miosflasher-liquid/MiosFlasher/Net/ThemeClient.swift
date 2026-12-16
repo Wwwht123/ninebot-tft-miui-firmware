@@ -86,6 +86,7 @@ final class ThemeClient {
         let slot: Int
         let offset: Int
         let length: Int
+        let crc32: UInt32
         let payload: [UInt8]
     }
 
@@ -132,6 +133,7 @@ final class ThemeClient {
             slot: Int(responseBytes.u8(6)),
             offset: Int(responseBytes.leI32(12)),
             length: Int(responseBytes.leI32(16)),
+            crc32: responseBytes.leU32(20),
             payload: responseBytes.slice(ThemeClient.headerSize, responseBytes.count)
         )
     }
@@ -176,8 +178,8 @@ final class ThemeClient {
         }
         return ThemeCatalog(
             activeSlot: response.slot,
-            activeState: response.offset,
-            seq: response.length,
+            activeState: response.offset & 0xFF,
+            seq: Int(response.crc32),
             maxThemeBytes: maxThemeBytes,
             slots: slots
         )
@@ -185,12 +187,14 @@ final class ThemeClient {
 
     @discardableResult
     func select(slot: Int) throws -> Int {
+        guard slot >= 0, slot < ThemeClient.maxSlots else { throw ThemeError.slotMismatch(slot) }
         let response = try call(.select, slot: slot, timeout: 8)
         return response.slot
     }
 
     @discardableResult
     func delete(slot: Int) throws -> Int {
+        guard slot >= 0, slot < ThemeClient.maxSlots else { throw ThemeError.slotMismatch(slot) }
         let response = try call(.delete, slot: slot, timeout: 8)
         return response.slot
     }
@@ -208,17 +212,22 @@ final class ThemeClient {
         }
 
         let totalBytes = theme.bytes.count
+        let fullCRC = CRC32.compute(theme.bytes)
         let begin = try call(
             .begin,
-            slot: 0,
+            slot: activateNow ? 1 : 0,
             offset: 0,
             length: totalBytes,
-            crc32: CRC32.compute(theme.bytes),
+            crc32: fullCRC,
             payload: theme.slugBytes20,
             timeout: 8
         )
         let slot = begin.slot
         guard slot >= 0, slot < ThemeClient.maxSlots else { throw ThemeError.slotMismatch(slot) }
+        var committed = false
+        defer {
+            if !committed { try? call(.abort, slot: slot, timeout: 3) }
+        }
         log("已分配槽位 #\(slot)，开始上传「\(theme.title)」（\(totalBytes) 字节）")
 
         var offset = 0
@@ -235,27 +244,33 @@ final class ThemeClient {
                 payload: chunk,
                 timeout: 8
             )
-            if response.offset < offset + chunk.count || response.offset > totalBytes {
+            guard response.offset > offset, response.offset <= end else {
                 retries += 1
-                if retries > 3 { throw ThemeError.badResponse("分片确认偏移 \(response.offset)") }
-                log("分片确认偏移异常（\(response.offset)），重试第 \(retries) 次")
+                if retries > 5 { throw ThemeError.badResponse("分片确认偏移 \(response.offset)") }
+                log("分片确认偏移异常（\(response.offset)，本次 \(offset)…\(end)），重试第 \(retries)/5 次")
                 continue
+            }
+            if response.offset < end {
+                log("车机确认部分分片：\(offset)…\(response.offset)，从下一片继续")
             }
             offset = response.offset
             retries = 0
             progress(Double(offset) / Double(totalBytes))
-            if offset % (ThemeClient.chunkSize * 8) == 0 {
+            if offset % (ThemeClient.chunkSize * 8) == 0 || offset == totalBytes {
                 log(String(format: "主题上传 %ld/%ld 字节 (%.1f%%)", offset, totalBytes, Double(offset) / Double(totalBytes) * 100))
             }
         }
 
-        let commit = try call(.commit, slot: slot, offset: 0, length: 0, crc32: 0, timeout: 60)
-        let installed = commit.offset >= 0 ? commit.offset : slot
-        log("主题「\(theme.title)」已提交，安装槽位 #\(installed)")
-
+        let commit = try call(.commit, slot: slot, offset: 0, length: 0, crc32: fullCRC, timeout: 14)
+        committed = true
+        guard commit.offset == slot, (!activateNow || commit.slot == slot) else {
+            throw ThemeError.badResponse("提交确认 slot=\(commit.slot), offset=\(commit.offset), 期望 \(slot)")
+        }
+        let installed = activateNow ? commit.slot : commit.offset
         if activateNow {
-            let active = try select(slot: installed)
-            log("已切换显示主题：槽位 #\(active)")
+            log("主题「\(theme.title)」已提交并切换显示，槽位 #\(installed)")
+        } else {
+            log("主题「\(theme.title)」已提交，安装槽位 #\(installed)")
         }
         return installed
     }

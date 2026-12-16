@@ -1,11 +1,19 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+private struct PendingFlash: Identifiable {
+    let id = UUID()
+    let displayName: String
+    let action: () -> Void
+}
+
 struct ContentView: View {
     @StateObject private var model = AppModel()
     @State private var importingFirmware = false
     @State private var importingTheme = false
     @State private var confirmingKeyReset = false
+    @State private var pendingFlash: PendingFlash?
+    @State private var slotPendingDeletion: ThemeSlot?
 
     var body: some View {
         ZStack {
@@ -31,7 +39,9 @@ struct ContentView: View {
         .onAppear { model.prepareFirmwareInfo() }
         .fileImporter(isPresented: $importingFirmware, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
             if case .success(let urls) = result, let url = urls.first {
-                model.flashCustom(url: url)
+                pendingFlash = PendingFlash(displayName: url.lastPathComponent) {
+                    model.flashCustom(url: url)
+                }
             }
         }
         .fileImporter(isPresented: $importingTheme, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
@@ -46,6 +56,39 @@ struct ContentView: View {
             Button("取消", role: .cancel) { }
         } message: {
             Text("只删除此 iPhone 保存的车辆配对密钥，不影响车机。下次连接需要重新临时配对。")
+        }
+        .confirmationDialog("确认刷写固件？", isPresented: Binding(
+            get: { pendingFlash != nil },
+            set: { if !$0 { pendingFlash = nil } }
+        ), titleVisibility: .visible) {
+            if let pendingFlash {
+                Button("确认刷入 \(pendingFlash.displayName)", role: .destructive) {
+                    self.pendingFlash = nil
+                    pendingFlash.action()
+                }
+            }
+            Button("取消", role: .cancel) { pendingFlash = nil }
+        } message: {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("车辆必须静止、车速为 0，保持通电和手机亮屏；传输完成后仍需等待四个分区写完。")
+                if !model.tftVersionText.hasPrefix("2.5.15") {
+                    Text("当前未确认 TFT 2.5.15，强刷不匹配版本可能导致仪表无法启动。")
+                }
+            }
+        }
+        .confirmationDialog("删除这个主题？", isPresented: Binding(
+            get: { slotPendingDeletion != nil },
+            set: { if !$0 { slotPendingDeletion = nil } }
+        ), titleVisibility: .visible) {
+            if let slot = slotPendingDeletion {
+                Button("删除槽位 #\(slot.slot)", role: .destructive) {
+                    model.deleteTheme(slot.slot)
+                    slotPendingDeletion = nil
+                }
+            }
+            Button("取消", role: .cancel) { slotPendingDeletion = nil }
+        } message: {
+            Text("删除只影响该主题槽位，操作前请确认不再需要它。")
         }
     }
 
@@ -261,14 +304,16 @@ struct ContentView: View {
                         tint: firmware == .mios ? Palette.blue : Palette.amber,
                         enabled: model.hotspotReady && !model.phase.isBusy && !model.themeBusy
                     ) {
-                        model.flashBuiltin(firmware)
+                        pendingFlash = PendingFlash(displayName: firmware.title) {
+                            model.flashBuiltin(firmware)
+                        }
                     }
                 }
                 .padding(13)
                 .background(GlassField(cornerRadius: 17))
             }
 
-            ActionButton(title: "选择自定义固件…", tint: Palette.altButton, filled: false, enabled: !model.phase.isBusy && !model.themeBusy) {
+            ActionButton(title: "选择自定义固件…", tint: Palette.altButton, filled: false, enabled: model.hotspotReady && !model.phase.isBusy && !model.themeBusy) {
                 importingFirmware = true
             }
 
@@ -309,7 +354,7 @@ struct ContentView: View {
                             .foregroundColor(Palette.blue)
                             .buttonStyle(.plain)
 
-                            Button { model.deleteTheme(slot.slot) } label: {
+                            Button { slotPendingDeletion = slot } label: {
                                 Text("删除")
                                     .font(.system(size: 11, weight: .semibold))
                                     .padding(.horizontal, 10)

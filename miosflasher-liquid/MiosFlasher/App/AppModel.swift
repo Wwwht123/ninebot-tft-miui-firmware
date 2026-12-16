@@ -88,7 +88,6 @@ final class AppModel: ObservableObject {
     @Published private(set) var targetFirmwareVersion: String = "2.5.15"
 
     let ble = BLEVehicleClient()
-    private var pendingPairing = false
 
     var isConnected: Bool { !connectedName.isEmpty }
 
@@ -133,7 +132,7 @@ final class AppModel: ObservableObject {
     }
 
     func connect(_ device: BLEVehicleClient.Discovered) {
-        guard !phase.isBusy else { return }
+        guard !phase.isBusy, !themeBusy, !isConnected else { return }
         phase = .connecting
         statusText = "正在连接 \(device.name)…"
         appendLog("连接 \(device.name)（\(device.id.uuidString.prefix(8))）", .info)
@@ -147,6 +146,7 @@ final class AppModel: ObservableObject {
                 statusText = "已连接，正在进行 Encryption2 握手…"
                 _ = try await ble.handshake()
             } catch {
+                ble.disconnect()
                 phase = .idle
                 statusText = error.localizedDescription
                 appendLog("连接失败：\(error.localizedDescription)", .error)
@@ -207,21 +207,19 @@ final class AppModel: ObservableObject {
                     try await ble.login(identity, key: key)
                 } catch {
                     PairingKeychain.remove(for: identifier)
-                    pendingPairing = true
                     phase = .awaitingPair
                     statusText = "旧密钥失效，请点击「临时配对」并按车把键确认"
                     appendLog("自动认证失败（\(error.localizedDescription)），已清除旧密钥", .warning)
                 }
             }
         } else {
-            pendingPairing = true
             phase = .awaitingPair
             statusText = "已识别车辆，请点击「临时配对」并按车把键确认"
         }
     }
 
     func pair() {
-        guard let identity = ble.identity, !phase.isBusy else { return }
+        guard phase == .awaitingPair, let identity = ble.identity else { return }
         let name = connectedName
         phase = .busy("临时配对中")
         statusText = "等待车把按键确认（最多 65 秒）…"
@@ -231,12 +229,16 @@ final class AppModel: ObservableObject {
             do {
                 let key = try await ble.pair(identity)
                 if let identifier = ble.connectedIdentifier {
-                    PairingKeychain.save(key, for: identifier)
+                    let saved = PairingKeychain.save(key, for: identifier)
+                    appendLog(
+                        saved ? "配对成功，密钥已存入 Keychain" : "配对成功，但 Keychain 保存失败；下次连接需要重新配对",
+                        saved ? .success : .warning
+                    )
+                } else {
+                    appendLog("配对成功，但车辆标识已失效，密钥未保存", .warning)
                 }
-                pendingPairing = false
-                appendLog("配对成功，密钥已存入 Keychain", .success)
             } catch {
-                phase = .awaitingPair
+                phase = isConnected ? .awaitingPair : .idle
                 statusText = error.localizedDescription
                 appendLog("配对失败：\(error.localizedDescription)", .error)
             }
@@ -274,21 +276,32 @@ final class AppModel: ObservableObject {
     // MARK: - 版本 / Wi-Fi
 
     func probeVehicle() async {
+        var formattedTFT: String?
         do {
             let tft = try await ble.readFirmwareVersion()
             let formatted = BLEVehicleClient.formatVersion(tft.raw)
+            formattedTFT = formatted
             tftVersionText = "\(formatted)（raw=\(tft.raw), \(tft.source)）"
             appendLog("仪表版本：\(formatted) via \(tft.source)", .info)
+        } catch {
+            appendLog("读取仪表版本失败：\(error.localizedDescription)", .error)
+        }
 
-            let dis = try await ble.readRegister(board: BoardID.dashboard, register: 26, length: 2)
+        do {
+            let dis = try await ble.readRegister(board: BoardID.dashboard, register: 26, length: 2, timeout: 3)
             if dis.count >= 2 {
                 disVersionText = BLEVehicleClient.formatVersion(dis.leU16(0))
                 appendLog("中控版本：\(disVersionText)", .info)
             }
-            guard formatted == targetFirmwareVersion else {
-                appendLog("⚠️ 当前仪表版本不是 \(targetFirmwareVersion)，内置包可能无法刷入", .warning)
-                return
-            }
+        } catch {
+            appendLog("读取中控版本失败：\(error.localizedDescription)", .warning)
+        }
+
+        if let formattedTFT, formattedTFT != targetFirmwareVersion {
+            appendLog("⚠️ 当前仪表版本不是 \(targetFirmwareVersion)，请勿直接刷入内置包", .warning)
+        }
+
+        do {
             wifi = try await ble.readWiFiInfo()
             if let wifi {
                 ipText = wifi.ip
@@ -297,8 +310,16 @@ final class AppModel: ObservableObject {
                 statusText = "已取得车机 Wi-Fi 信息，请加入热点 \(wifi.ssid)"
             }
         } catch {
-            appendLog("读取车辆信息失败：\(error.localizedDescription)", .error)
+            appendLog("读取车机 Wi-Fi 信息失败：\(error.localizedDescription)", .error)
         }
+    }
+
+    private func endpoint() -> (host: String, port: Int)? {
+        let host = ipText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !host.isEmpty,
+              let port = Int(portText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              (1...65535).contains(port) else { return nil }
+        return (host, port)
     }
 
     // MARK: - 热点
@@ -312,41 +333,42 @@ final class AppModel: ObservableObject {
         phase = .busy("加入热点")
         statusText = "正在加入 \(wifi.ssid)…"
         Task {
-            defer { if case .busy = phase { phase = .ready } }
+            var shouldProbe = false
             do {
                 try await HotspotJoiner.join(ssid: wifi.ssid, password: wifi.password)
                 appendLog("已请求系统加入热点 \(wifi.ssid)", .success)
+                shouldProbe = true
             } catch let error as HotspotJoiner.JoinError {
                 if case .alreadyAssociated = error {
                     appendLog("系统提示已在 \(wifi.ssid) 上", .info)
+                    shouldProbe = true
                 } else {
                     appendLog(error.localizedDescription, .warning)
                     statusText = "请手动到「设置 → 无线局域网」连接 \(wifi.ssid)（密码 \(wifi.password)）"
-                    return
                 }
             } catch {
                 appendLog("加入热点失败：\(error.localizedDescription)", .error)
                 statusText = "请手动到「设置 → 无线局域网」连接 \(wifi.ssid)"
-                return
             }
-            probeHost()
+            phase = .ready
+            if shouldProbe { probeHost() }
         }
     }
 
     func probeHost() {
-        guard !themeBusy else { return }
-        let host = ipText.trimmingCharacters(in: .whitespaces)
-        let port = Int(portText) ?? 16868
-        guard !host.isEmpty else {
-            appendLog("车机 IP 为空", .warning)
+        guard !phase.isBusy, !themeBusy else { return }
+        guard let endpoint = endpoint() else {
+            appendLog("车机 IP 或端口无效（端口范围 1…65535）", .warning)
             return
         }
+        let host = endpoint.host
+        let port = endpoint.port
         phase = .busy("探测车机")
         statusText = "正在探测 \(host):\(port)…"
         Task.detached(priority: .userInitiated) {
             let ok = HotspotJoiner.probe(host: host, port: port)
             await MainActor.run {
-                self.phase = .ready
+                if case .busy = self.phase { self.phase = .ready }
                 if ok {
                     self.statusText = "车机可达，可以开始刷写"
                     self.appendLog("车机 \(host):\(port) 可达", .success)
@@ -402,12 +424,12 @@ final class AppModel: ObservableObject {
             appendLog("请等待当前操作完成后再刷写", .warning)
             return
         }
-        let host = ipText.trimmingCharacters(in: .whitespaces)
-        let port = Int(portText) ?? 16868
-        guard !host.isEmpty else {
-            appendLog("请先完成第 2 步，取得车机 IP", .warning)
+        guard let endpoint = endpoint() else {
+            appendLog("请先取得有效的车机 IP 和端口（1…65535）", .warning)
             return
         }
+        let host = endpoint.host
+        let port = endpoint.port
         phase = .busy("刷写中")
         flashProgress = 0
         statusText = "正在校验固件包…"
@@ -421,9 +443,9 @@ final class AppModel: ObservableObject {
                     self.statusText = "正在与车机建立连接…"
                 }
                 let callbacks = WiFiOTAFlashClient.Callbacks(
-                    log: { text in _ = Task { @MainActor in self.appendLog(text, .info) } },
+                    log: { text in DispatchQueue.main.async { self.appendLog(text, .info) } },
                     progress: { value, text in
-                        _ = Task { @MainActor in
+                        DispatchQueue.main.async {
                             self.flashProgress = value
                             self.statusText = text
                         }
@@ -458,14 +480,20 @@ final class AppModel: ObservableObject {
         themeBusy = false
     }
 
+    private func themeEndpoint() -> (host: String, port: Int)? {
+        guard let endpoint = endpoint(), endpoint.port < 65535 else { return nil }
+        return (endpoint.host, endpoint.port + 1)
+    }
+
     func loadThemeCatalog() {
         guard beginThemeOperation() else { return }
-        let host = ipText.trimmingCharacters(in: .whitespaces)
-        guard !host.isEmpty else {
+        guard let endpoint = themeEndpoint() else {
             endThemeOperation()
+            appendLog("主题服务地址无效", .warning)
             return
         }
-        let port = (Int(portText) ?? 16868) + 1
+        let host = endpoint.host
+        let port = endpoint.port
         Task.detached(priority: .userInitiated) {
             defer { _ = Task { @MainActor in self.endThemeOperation() } }
             do {
@@ -488,12 +516,13 @@ final class AppModel: ObservableObject {
 
     func selectTheme(_ slot: Int) {
         guard beginThemeOperation() else { return }
-        let host = ipText.trimmingCharacters(in: .whitespaces)
-        let port = (Int(portText) ?? 16868) + 1
-        guard !host.isEmpty else {
+        guard let endpoint = themeEndpoint() else {
             endThemeOperation()
+            appendLog("主题服务地址无效", .warning)
             return
         }
+        let host = endpoint.host
+        let port = endpoint.port
         Task.detached(priority: .userInitiated) {
             defer { _ = Task { @MainActor in self.endThemeOperation() } }
             do {
@@ -513,12 +542,13 @@ final class AppModel: ObservableObject {
 
     func deleteTheme(_ slot: Int) {
         guard beginThemeOperation() else { return }
-        let host = ipText.trimmingCharacters(in: .whitespaces)
-        let port = (Int(portText) ?? 16868) + 1
-        guard !host.isEmpty else {
+        guard let endpoint = themeEndpoint() else {
             endThemeOperation()
+            appendLog("主题服务地址无效", .warning)
             return
         }
+        let host = endpoint.host
+        let port = endpoint.port
         Task.detached(priority: .userInitiated) {
             defer { _ = Task { @MainActor in self.endThemeOperation() } }
             do {
@@ -556,13 +586,13 @@ final class AppModel: ObservableObject {
 
     private func uploadTheme(bytes: [UInt8], activate: Bool) {
         guard beginThemeOperation() else { return }
-        let host = ipText.trimmingCharacters(in: .whitespaces)
-        let port = (Int(portText) ?? 16868) + 1
-        guard !host.isEmpty else {
+        guard let endpoint = themeEndpoint() else {
             endThemeOperation()
-            appendLog("请先取得车机 IP", .warning)
+            appendLog("请先取得有效的车机 IP 和主题服务端口", .warning)
             return
         }
+        let host = endpoint.host
+        let port = endpoint.port
         themeProgress = 0
         Task.detached(priority: .userInitiated) {
             defer { _ = Task { @MainActor in self.endThemeOperation() } }
@@ -574,8 +604,8 @@ final class AppModel: ObservableObject {
                 let client = try ThemeClient(host: host, port: port)
                 defer { client.close() }
                 let callbacks = (
-                    log: { text in _ = Task { @MainActor in self.appendLog(text, .info) } },
-                    progress: { value in _ = Task { @MainActor in self.themeProgress = value } }
+                    log: { text in DispatchQueue.main.async { self.appendLog(text, .info) } },
+                    progress: { value in DispatchQueue.main.async { self.themeProgress = value } }
                 )
                 _ = try client.upload(theme, activateNow: activate, log: callbacks.log, progress: callbacks.progress)
                 let catalog = try client.listThemes(maxThemeBytes: 0)

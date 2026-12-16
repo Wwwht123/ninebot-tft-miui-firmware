@@ -5,7 +5,7 @@ struct ThemePackage {
     static let magic: UInt32 = 0x314D_544E // "NTM1"
     static let abiVersion = 1
     static let headerSize = 128
-    static let maxBytes = 8 * 1024 * 1024
+    static let maxBytes = 393_216
     static let slugRange = 28..<48
     static let titleRange = 48..<80
 
@@ -31,7 +31,7 @@ struct ThemePackage {
         var errorDescription: String? {
             switch self {
             case .tooSmall: return "主题文件过小"
-            case .tooLarge: return "主题文件超过 8 MiB 上限"
+            case .tooLarge: return "主题文件超过 384 KiB 上限"
             case .badMagic: return "不是 NTM1 主题包"
             case .badHeaderSize: return "NTM1 头长度异常"
             case .badABI: return "NTM1 ABI 版本不兼容"

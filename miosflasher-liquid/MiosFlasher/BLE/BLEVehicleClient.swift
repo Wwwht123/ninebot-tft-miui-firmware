@@ -93,19 +93,30 @@ final class BLEVehicleClient: NSObject {
     private var connectContinuation: CheckedContinuation<Void, Error>?
     private var servicesContinuation: CheckedContinuation<Void, Error>?
     private var characteristicsContinuation: CheckedContinuation<Void, Error>?
+    private var characteristicsService: CBService?
     private var notifyContinuation: CheckedContinuation<Void, Error>?
 
     private final class Pending {
         let label: String
         let initial: Bool
         let predicate: ([UInt8]) -> Bool
+        let interim: (([UInt8]) -> Void)?
+        let failOnInvalidMAC: Bool
         var continuation: CheckedContinuation<[UInt8], Error>?
         var timeoutItem: DispatchWorkItem?
         var finished = false
 
-        init(label: String, initial: Bool, predicate: @escaping ([UInt8]) -> Bool) {
+        init(
+            label: String,
+            initial: Bool,
+            failOnInvalidMAC: Bool = false,
+            interim: (([UInt8]) -> Void)? = nil,
+            predicate: @escaping ([UInt8]) -> Bool
+        ) {
             self.label = label
             self.initial = initial
+            self.failOnInvalidMAC = failOnInvalidMAC
+            self.interim = interim
             self.predicate = predicate
         }
     }
@@ -138,6 +149,8 @@ final class BLEVehicleClient: NSObject {
         highestReceived = -1
         rxBuffer.removeAll()
         crypto = nil
+        txCharacteristic = nil
+        rxCharacteristic = nil
 
         let peripheral = target.peripheral
         self.peripheral = peripheral
@@ -179,20 +192,38 @@ final class BLEVehicleClient: NSObject {
 
     private func discoverCharacteristics() async throws {
         guard let peripheral else { throw BLEError.notConnected }
-        guard let service = peripheral.services?.first(where: {
+        let services = (peripheral.services ?? []).filter {
             $0.uuid == BLEVehicleClient.nordicService || $0.uuid == BLEVehicleClient.ninebotService
-        }) else {
-            throw BLEError.serviceMissing
         }
+        guard !services.isEmpty else { throw BLEError.serviceMissing }
+
+        var lastError: Error = BLEError.characteristicMissing
+        for service in services {
+            txCharacteristic = nil
+            rxCharacteristic = nil
+            do {
+                try await discoverCharacteristics(for: service)
+                return
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
+    }
+
+    private func discoverCharacteristics(for service: CBService) async throws {
+        guard let peripheral else { throw BLEError.notConnected }
         let isNordic = service.uuid == BLEVehicleClient.nordicService
         let tx = isNordic ? BLEVehicleClient.nordicTX : BLEVehicleClient.ninebotTX
         let rx = isNordic ? BLEVehicleClient.nordicRX : BLEVehicleClient.ninebotRX
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             characteristicsContinuation = continuation
+            characteristicsService = service
             peripheral.discoverCharacteristics([tx, rx], for: service)
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
                 guard let self, let cont = self.characteristicsContinuation else { return }
                 self.characteristicsContinuation = nil
+                self.characteristicsService = nil
                 cont.resume(throwing: BLEError.timeout("发现特征值"))
             }
         }
@@ -269,8 +300,11 @@ final class BLEVehicleClient: NSObject {
     /// 用已保存（或刚配对得到）的密钥走 login。
     func login(_ identity: Identity, key: [UInt8]) async throws {
         guard let crypto else { throw BLEError.notAuthenticated }
+        guard key.count == 16 else { throw CryptoError.badLength("配对密钥") }
         try crypto.establish(password16: key, auth16: identity.authParameter)
-        try await authenticate(serialBytes: identity.serialBytes)
+        counter = 2
+        highestReceived = -1
+        try await authenticate(serialBytes: identity.serialBytes, failOnInvalidMAC: true)
         isAuthenticated = true
         onAuthenticated?()
     }
@@ -283,6 +317,8 @@ final class BLEVehicleClient: NSObject {
         for index in 0..<32 { secret[index] = UInt8.random(in: 0...255) }
 
         try crypto.establish(password16: Array(secret[0..<16]), auth16: identity.authParameter)
+        counter = 2
+        highestReceived = -1
 
         let authFrame = Hex.bytes("5AA50E3E045D00") + identity.serialBytes
         for attempt in 0..<3 {
@@ -292,23 +328,34 @@ final class BLEVehicleClient: NSObject {
         onStatus?("已发送配对认证帧，请按车把上的确认键…")
 
         try crypto.establishPairing(auth16: identity.authParameter)
+        highestReceived = -1
         let pairFrame = Hex.bytes("5AA5203E045C00") + secret
-        let response = try await request(pairFrame, label: "配对确认", timeout: 65) {
+        let response = try await request(pairFrame, label: "配对确认", timeout: 60, interim: { [weak self] frame in
+            if frame.count >= 7, frame[3] == 4, frame[5] == 92, frame[6] == 0 {
+                self?.onStatus?("车机已收到配对请求，请在 60 秒内短按车把确认键…")
+            }
+        }) {
             $0.count >= 7 && $0[3] == 4 && $0[5] == 92 && $0[6] != 0
         }
         guard response[6] == 1 else { throw BLEError.rejected("临时配对") }
 
         let key = Array(secret[0..<16])
         try crypto.establish(password16: key, auth16: identity.authParameter)
-        try await authenticate(serialBytes: identity.serialBytes)
+        highestReceived = -1
+        try await authenticate(serialBytes: identity.serialBytes, failOnInvalidMAC: false)
         isAuthenticated = true
         onAuthenticated?()
         return key
     }
 
-    private func authenticate(serialBytes: [UInt8]) async throws {
+    private func authenticate(serialBytes: [UInt8], failOnInvalidMAC: Bool) async throws {
         let frame = Hex.bytes("5AA50E3E045D00") + serialBytes
-        let response = try await request(frame, label: "Encryption2 认证", timeout: 10) {
+        let response = try await request(
+            frame,
+            label: "Encryption2 认证",
+            timeout: failOnInvalidMAC ? 3.5 : 6,
+            failOnInvalidMAC: failOnInvalidMAC
+        ) {
             $0.count >= 7 && $0[3] == 4 && $0[5] == 93
         }
         guard response[6] == 1 else { throw BLEError.rejected("Encryption2 认证") }
@@ -318,12 +365,13 @@ final class BLEVehicleClient: NSObject {
 
     func readRegister(board: UInt8, register: UInt8, length: Int, timeout: TimeInterval = 6) async throws -> [UInt8] {
         guard isAuthenticated else { throw BLEError.notAuthenticated }
+        guard length >= 0, length <= 255 else { throw BLEError.badResponse("寄存器读取长度 \(length)") }
         let plain = NinebotFrame(
             src: NinebotCMD.appSource,
             dst: board,
             cmd: NinebotCMD.read,
             index: register,
-            payload: ByteFormat.le16(length)
+            payload: [UInt8(length)]
         ).encoded
         let label = "读取 0x\(String(format: "%02X", board))/0x\(String(format: "%02X", register))"
         let response = try await request(plain, label: label, timeout: timeout) { frame in
@@ -348,13 +396,17 @@ final class BLEVehicleClient: NSObject {
         try await sendEncryptedNoWait(plain)
     }
 
-    /// 与 Android 版一致：先读 TFT 0x23/0x01，为 0 时回落到 DIS 0x01/0x1A。
+    /// 与 Android 版一致：先读 TFT 0x23/0x01；失败或返回 0 时回落到 TFT 0x23/0x1A。
     func readFirmwareVersion() async throws -> (raw: Int, source: String) {
-        let tft = try await readRegister(board: BoardID.tft, register: 1, length: 2)
-        let tftRaw = tft.leU16(0)
-        if tftRaw != 0 { return (tftRaw, "TFT 0x23/0x01") }
-        let dis = try await readRegister(board: BoardID.dashboard, register: 26, length: 2)
-        return (dis.leU16(0), "DIS 0x01/0x1A")
+        do {
+            let tft = try await readRegister(board: BoardID.tft, register: 1, length: 2, timeout: 3.5)
+            let tftRaw = tft.leU16(0)
+            if tftRaw != 0 { return (tftRaw, "TFT 0x23/0x01") }
+        } catch {
+            onLog?("TFT 0x01 读取失败，回退读取 TFT 0x1A：\(error.localizedDescription)")
+        }
+        let fallback = try await readRegister(board: BoardID.tft, register: 26, length: 2, timeout: 3)
+        return (fallback.leU16(0), "TFT 0x23/0x1A")
     }
 
     static func formatVersion(_ raw: Int) -> String {
@@ -364,33 +416,54 @@ final class BLEVehicleClient: NSObject {
         return "\(major).\(minor).\(patch)"
     }
 
-    /// 从车机读 Wi-Fi 直连信息：SSID / 密码 / IP / 端口（iOS 侧用它去加入热点）。
+    /// 从车机读 Wi-Fi 直连信息。仅 SSID 是必需项，其余字段与安卓一样提供安全默认值。
     func readWiFiInfo() async throws -> WiFiInfo {
-        let ssidBytes = try await readRegister(board: BoardID.tft, register: 227, length: 16)
-        let passwordBytes = try await readRegister(board: BoardID.tft, register: 235, length: 8)
-        let ipBytes = try await readRegister(board: BoardID.tft, register: 239, length: 4)
-        let portBytes = try await readRegister(board: BoardID.tft, register: 243, length: 4)
+        let ssidBytes = try await readRegister(board: BoardID.tft, register: 227, length: 16, timeout: 3.5)
+        let passwordBytes = try? await readRegister(board: BoardID.tft, register: 235, length: 8, timeout: 2.5)
+        let ipBytes = try? await readRegister(board: BoardID.tft, register: 239, length: 4, timeout: 3)
+        let portBytes = try? await readRegister(board: BoardID.tft, register: 243, length: 4, timeout: 2.5)
 
         let ssid = (ssidBytes.nullTerminatedString(from: 0, to: 16) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let password = (passwordBytes.nullTerminatedString(from: 0, to: 8) ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !ssid.isEmpty else { throw BLEError.badResponse("Wi-Fi SSID 读取") }
-        let ip = "\(ipBytes.u8(0)).\(ipBytes.u8(1)).\(ipBytes.u8(2)).\(ipBytes.u8(3))"
-        let port = Int(portBytes.leI32(0))
-        guard port > 0, port <= 65535 else {
-            throw BLEError.badResponse("Wi-Fi 端口读取（\(port)）")
+        let password = (passwordBytes?.nullTerminatedString(from: 0, to: passwordBytes?.count ?? 0) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var ip = "192.168.1.1"
+        if let ipBytes, let parsed = Self.parseIPv4Flexible(ipBytes), parsed != "0.0.0.0" {
+            ip = parsed
+        }
+        var port = 16868
+        if let portBytes {
+            if portBytes.count >= 4 {
+                let value = Int(portBytes.leI32(0))
+                if value > 0, value <= 65535 { port = value }
+            } else if portBytes.count >= 2 {
+                let value = portBytes.leU16(0)
+                if value > 0, value <= 65535 { port = value }
+            }
         }
         return WiFiInfo(ssid: ssid, password: password, ip: ip, port: port)
+    }
+
+    private static func parseIPv4Flexible(_ bytes: [UInt8]) -> String? {
+        guard bytes.count >= 4 else { return nil }
+        let b = Array(bytes.prefix(4)).map(Int.init)
+        if b.allSatisfy({ $0 == 0 }) { return "0.0.0.0" }
+        let forwardPrivate = (b[0] == 192 && b[1] == 168) || b[0] == 10 || (b[0] == 172 && (16...31).contains(b[1]))
+        let reversePrivate = (b[3] == 192 && b[2] == 168) || b[3] == 10 || (b[3] == 172 && (16...31).contains(b[2]))
+        let ordered = (!forwardPrivate && reversePrivate) ? Array(b.reversed()) : b
+        return ordered.map(String.init).joined(separator: ".")
     }
 
     // MARK: - 收发
 
     private func encryptWire(_ plain: [UInt8]) throws -> [UInt8] {
         guard let crypto else { throw BLEError.notAuthenticated }
+        let requestCounter = counter
         counter += 1
-        guard counter <= 65535 else { throw BLEError.badResponse("Encryption2 计数器越界") }
-        return try crypto.encryptFrame(counter: counter, plain: plain)
+        guard requestCounter >= 1, requestCounter <= 65535 else { throw BLEError.badResponse("Encryption2 计数器越界") }
+        return try crypto.encryptFrame(counter: requestCounter, plain: plain)
     }
 
     private func sendEncryptedNoWait(_ plain: [UInt8]) async throws {
@@ -403,10 +476,20 @@ final class BLEVehicleClient: NSObject {
         _ plain: [UInt8],
         label: String,
         timeout: TimeInterval,
+        failOnInvalidMAC: Bool = false,
+        interim: (([UInt8]) -> Void)? = nil,
         predicate: @escaping ([UInt8]) -> Bool
     ) async throws -> [UInt8] {
         let wire = try encryptWire(plain)
-        return try await awaitFrame(label: label, initial: false, wire: wire, timeout: timeout, predicate: predicate)
+        return try await awaitFrame(
+            label: label,
+            initial: false,
+            wire: wire,
+            timeout: timeout,
+            failOnInvalidMAC: failOnInvalidMAC,
+            interim: interim,
+            predicate: predicate
+        )
     }
 
     private func awaitFrame(
@@ -414,17 +497,22 @@ final class BLEVehicleClient: NSObject {
         initial: Bool,
         wire: [UInt8],
         timeout: TimeInterval,
+        failOnInvalidMAC: Bool = false,
+        interim: (([UInt8]) -> Void)? = nil,
         predicate: @escaping ([UInt8]) -> Bool
     ) async throws -> [UInt8] {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[UInt8], Error>) in
-            let ticket = Pending(label: label, initial: initial, predicate: predicate)
+        if let current = pending, !current.finished {
+            throw BLEError.rejected("上一条 \(current.label) 尚未完成")
+        }
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[UInt8], Error>) in
+            let ticket = Pending(
+                label: label,
+                initial: initial,
+                failOnInvalidMAC: failOnInvalidMAC,
+                interim: interim,
+                predicate: predicate
+            )
             ticket.continuation = continuation
-            if let previous = self.pending, !previous.finished {
-                previous.finished = true
-                previous.timeoutItem?.cancel()
-                previous.continuation?.resume(throwing: BLEError.timeout(previous.label))
-                previous.continuation = nil
-            }
             self.pending = ticket
 
             let item = DispatchWorkItem { [weak self] in
@@ -505,20 +593,32 @@ final class BLEVehicleClient: NSObject {
             plain = decoded
         } else {
             guard let crypto, let decoded = try? crypto.decryptFrame(wire) else { return }
-            if decoded.counter <= highestReceived { return }
-            highestReceived = decoded.counter
             if !decoded.valid {
-                onLog?("收到 MAC 校验失败的帧（counter=\(decoded.counter)），已丢弃")
+                if ticket.failOnInvalidMAC {
+                    fail(ticket, BLEError.rejected("本机已存密钥认证（MAC 不匹配，可能已过期）"))
+                } else {
+                    onLog?("收到 MAC 校验失败的帧（counter=\(decoded.counter)），已丢弃")
+                }
                 return
             }
+            if decoded.counter <= highestReceived { return }
+            highestReceived = decoded.counter
+            counter = max(counter, decoded.counter + 1)
             plain = decoded.plain
         }
-        guard ticket.predicate(plain) else { return }
-        ticket.finished = true
-        ticket.timeoutItem?.cancel()
-        pending = nil
-        ticket.continuation?.resume(returning: plain)
-        ticket.continuation = nil
+        guard plain.count >= 7, plain.count == Int(plain[2]) + 7 else {
+            onLog?("收到长度不一致的明文帧，已丢弃")
+            return
+        }
+        if ticket.predicate(plain) {
+            ticket.finished = true
+            ticket.timeoutItem?.cancel()
+            pending = nil
+            ticket.continuation?.resume(returning: plain)
+            ticket.continuation = nil
+        } else {
+            ticket.interim?(plain)
+        }
     }
 }
 
@@ -579,6 +679,19 @@ extension BLEVehicleClient: CBCentralManagerDelegate, CBPeripheralDelegate {
             connectContinuation = nil
             cont.resume(throwing: BLEError.disconnected(reason))
         }
+        if let cont = servicesContinuation {
+            servicesContinuation = nil
+            cont.resume(throwing: BLEError.disconnected(reason))
+        }
+        if let cont = characteristicsContinuation {
+            characteristicsContinuation = nil
+            characteristicsService = nil
+            cont.resume(throwing: BLEError.disconnected(reason))
+        }
+        if let cont = notifyContinuation {
+            notifyContinuation = nil
+            cont.resume(throwing: BLEError.disconnected(reason))
+        }
         if let ticket = pending, !ticket.finished {
             ticket.finished = true
             pending = nil
@@ -600,17 +713,20 @@ extension BLEVehicleClient: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
-        guard let cont = characteristicsContinuation else { return }
+        guard service === characteristicsService, let cont = characteristicsContinuation else { return }
         characteristicsContinuation = nil
+        characteristicsService = nil
         if let error {
             cont.resume(throwing: error)
             return
         }
         for characteristic in service.characteristics ?? [] {
-            if characteristic.properties.contains(.write) || characteristic.properties.contains(.writeWithoutResponse) {
+            let isTX = characteristic.uuid == BLEVehicleClient.nordicTX || characteristic.uuid == BLEVehicleClient.ninebotTX
+            let isRX = characteristic.uuid == BLEVehicleClient.nordicRX || characteristic.uuid == BLEVehicleClient.ninebotRX
+            if isTX, characteristic.properties.contains(.write) || characteristic.properties.contains(.writeWithoutResponse) {
                 txCharacteristic = characteristic
             }
-            if characteristic.properties.contains(.notify) || characteristic.properties.contains(.indicate) {
+            if isRX, characteristic.properties.contains(.notify) || characteristic.properties.contains(.indicate) {
                 rxCharacteristic = characteristic
             }
         }
