@@ -225,14 +225,41 @@ final class BLEVehicleClient: NSObject {
             $0.count >= 37 && $0[3] == 4 && $0[5] == 91
         }
         let decrypted = try encryption.decryptInitial(response)
-        guard decrypted.count >= 23 else { throw BLEError.badResponse("握手") }
+        guard decrypted.count >= 37 else { throw BLEError.badResponse("握手缺少 14 字节 SN") }
 
-        let serialBytes = decrypted.count >= 37 ? decrypted.slice(23, 37) : []
+        func normalizedSerial(_ bytes: [UInt8]) -> String {
+            String(decoding: bytes, as: UTF8.self)
+                .replacingOccurrences(of: "\0", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .uppercased()
+        }
+        func isValidSerial(_ value: String) -> Bool {
+            value.count == 14 && value.unicodeScalars.allSatisfy {
+                (48...57).contains($0.value) || (65...90).contains($0.value)
+            }
+        }
+
+        let responseSerial = normalizedSerial(decrypted.slice(23, 37))
+        let advertisedSerial = normalizedSerial(Array(deviceName.utf8))
+        let serial: String
+        let serialBytes: [UInt8]
+        if isValidSerial(responseSerial) {
+            serial = responseSerial
+            serialBytes = Array(responseSerial.utf8)
+            onLog?("车辆 SN 来源：握手帧")
+        } else if isValidSerial(advertisedSerial) {
+            serial = advertisedSerial
+            serialBytes = Array(advertisedSerial.utf8)
+            onLog?("握手 SN 无效，已使用蓝牙广播名中的 14 位 SN")
+        } else {
+            throw BLEError.badResponse("车辆未返回有效的 14 字节 SN")
+        }
+
         let identity = Identity(
             savedKey: decrypted[6] != 0,
             authParameter: decrypted.slice(7, 23),
             serialBytes: serialBytes,
-            serial: serialBytes.map { String(format: "%02X", $0) }.joined()
+            serial: serial
         )
         self.identity = identity
         onIdentity?(identity)
@@ -251,6 +278,7 @@ final class BLEVehicleClient: NSObject {
     /// 临时配对：需要用户在车把上按确认键。
     func pair(_ identity: Identity) async throws -> [UInt8] {
         guard let crypto else { throw BLEError.notAuthenticated }
+        guard identity.serialBytes.count == 14 else { throw BLEError.badResponse("配对所需的 14 字节 SN") }
         var secret = [UInt8](repeating: 0, count: 32)
         for index in 0..<32 { secret[index] = UInt8.random(in: 0...255) }
 
