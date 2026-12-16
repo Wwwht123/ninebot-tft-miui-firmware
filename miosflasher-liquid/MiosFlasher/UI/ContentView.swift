@@ -5,6 +5,7 @@ struct ContentView: View {
     @StateObject private var model = AppModel()
     @State private var importingFirmware = false
     @State private var importingTheme = false
+    @State private var confirmingKeyReset = false
 
     var body: some View {
         ZStack {
@@ -37,6 +38,14 @@ struct ContentView: View {
             if case .success(let urls) = result, let url = urls.first {
                 model.uploadThemeFile(url: url)
             }
+        }
+        .confirmationDialog("清除本机配对密钥？", isPresented: $confirmingKeyReset, titleVisibility: .visible) {
+            Button("清除全部本机密钥", role: .destructive) {
+                model.clearPairingKeys()
+            }
+            Button("取消", role: .cancel) { }
+        } message: {
+            Text("只删除此 iPhone 保存的车辆配对密钥，不影响车机。下次连接需要重新临时配对。")
         }
     }
 
@@ -112,6 +121,14 @@ struct ContentView: View {
                     model.pair()
                 }
             }
+
+            ActionButton(title: "清除本机配对密钥", tint: Palette.red, filled: false, enabled: !model.phase.isBusy) {
+                confirmingKeyReset = true
+            }
+            Text("只删除此 iPhone 保存的全部车辆配对密钥，不影响车机；下次连接需重新临时配对。")
+                .font(.system(size: 10))
+                .foregroundColor(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
 
             if !model.devices.isEmpty {
                 VStack(spacing: 9) {

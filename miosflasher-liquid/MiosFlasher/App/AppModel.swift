@@ -152,6 +152,22 @@ final class AppModel: ObservableObject {
         appendLog("已主动断开连接", .warning)
     }
 
+    func clearPairingKeys() {
+        guard !phase.isBusy else { return }
+        if let removed = PairingKeychain.removeAll() {
+            if removed {
+                statusText = "本机配对密钥已清除，下次连接需重新临时配对"
+                appendLog("已删除此 iPhone 保存的全部车辆配对密钥", .warning)
+            } else {
+                statusText = "本机没有已保存的配对密钥"
+                appendLog("Keychain 中没有可清除的车辆配对密钥", .info)
+            }
+        } else {
+            statusText = "配对密钥清除失败，请稍后重试"
+            appendLog("清除本机配对密钥时 Keychain 返回错误", .error)
+        }
+    }
+
     private func upsert(device: BLEVehicleClient.Discovered) {
         if let index = devices.firstIndex(where: { $0.id == device.id }) {
             devices[index] = device

@@ -52,4 +52,21 @@ struct PairingKeychain {
         ]
         SecItemDelete(query as CFDictionary)
     }
+
+    /// 删除此 App 在当前设备上保存的全部车辆配对密钥。
+    /// true = 已删除；false = 原本没有；nil = Keychain 返回其他错误。
+    static func removeAll() -> Bool? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service
+        ]
+        switch SecItemDelete(query as CFDictionary) {
+        case errSecSuccess:
+            return true
+        case errSecItemNotFound:
+            return false
+        default:
+            return nil
+        }
+    }
 }
